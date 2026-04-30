@@ -1,5 +1,7 @@
 import { MediaRepository, PlaybackSession } from '../catalog/media-repository.js';
 import type { XmbBrowser } from './xmb-browser.js';
+import { MediaSessionManager } from './media-session-manager.js';
+import type { PlayerConfig } from '../../config.js';
 
 /**
  * User's desired playback state
@@ -88,13 +90,24 @@ export class PlaybackOrchestrator extends EventTarget {
   // Auto-advance tracking
   private autoAdvanceTimeout: number | null = null;
 
-  constructor(mediaRepository: MediaRepository, xmbBrowser: XmbBrowser) {
+  private mediaSession: MediaSessionManager;
+
+  constructor(mediaRepository: MediaRepository, xmbBrowser: XmbBrowser, config: PlayerConfig = {}) {
     super();
     this.mediaRepository = mediaRepository;
     this.xmbBrowser = xmbBrowser;
-    
+
     // Create and setup audio element
     this.audio = new Audio();
+    this.mediaSession = new MediaSessionManager(
+      this.audio,
+      () => this.requestPlay(),
+      () => this.requestPause(),
+      (seconds) => { this.audio.currentTime = seconds; this._syncNow(); },
+      () => this._handlePreviousTrack(),
+      () => this._handleNextTrack(),
+      { remapSkipToSeek: config.remapSkipToSeek },
+    );
     this._setupAudioListeners();
     this._setupBrowserListeners();
   }
@@ -166,6 +179,7 @@ export class PlaybackOrchestrator extends EventTarget {
 
   /**
    * Load a new episode
+   * @param artwork - Optional artwork URL for the Media Session notification
    * @param preserveIntent - If true, preserves current intent. If 'play', sets intent to play (for auto-advance)
    */
   async loadEpisode(
@@ -173,9 +187,11 @@ export class PlaybackOrchestrator extends EventTarget {
     episodeId: string,
     showTitle: string,
     episodeTitle: string,
-    preserveIntent: boolean | 'play' = false
+    artwork?: string,
+    preserveIntent: boolean | 'play' = false,
   ): Promise<boolean> {
     console.log(`[Orchestrator] Loading ${showTitle} - ${episodeTitle}`);
+    this.mediaSession.setMetadata(episodeTitle, showTitle, artwork);
     
     // Cancel any pending auto-advance when manually loading an episode
     if (preserveIntent !== 'play') {
@@ -288,6 +304,7 @@ export class PlaybackOrchestrator extends EventTarget {
         console.log('[Orchestrator] Audio ready, transitioning to ready state');
         this.systemState = 'ready';
         this.currentDuration = this.audio.duration;
+        this.mediaSession.updatePositionState();
         this._updateXmbState();
         this._reconcile(); // Fulfill any pending play intent
       }
@@ -311,7 +328,7 @@ export class PlaybackOrchestrator extends EventTarget {
     // Playback position updated
     this.audio.addEventListener('timeupdate', async () => {
       this.currentTime = this.audio.currentTime;
-      
+
       // Periodic sync during playback
       if (this.currentSession && this.systemState === 'ready') {
         const timeSinceLastSync = Math.abs(this.currentTime - this.lastSyncedPosition);
@@ -319,7 +336,8 @@ export class PlaybackOrchestrator extends EventTarget {
           await this._syncNow();
         }
       }
-      
+
+      this.mediaSession.updatePositionState();
       this._updateXmbState();
     });
 
@@ -377,7 +395,7 @@ export class PlaybackOrchestrator extends EventTarget {
     this.xmbBrowser.addEventListener('episode-change', (e: Event) => {
       const customEvent = e as CustomEvent;
       const { show, episode } = customEvent.detail;
-      this.loadEpisode(show.id, episode.id, show.title, episode.title);
+      this.loadEpisode(show.id, episode.id, show.title, episode.title, show.icon);
     });
   }
 
@@ -389,6 +407,32 @@ export class PlaybackOrchestrator extends EventTarget {
       console.log('[Orchestrator] Cancelling auto-advance (user action)');
       clearTimeout(this.autoAdvanceTimeout);
       this.autoAdvanceTimeout = null;
+    }
+  }
+
+  /**
+   * Media key: previous track — navigates to the previous episode.
+   * Only called when remapSkipToSeek is false; otherwise MediaSessionManager
+   * handles the skip buttons as seeks directly.
+   */
+  private _handlePreviousTrack(): void {
+    this._cancelAutoAdvance();
+    const selection = this.xmbBrowser.navigateToPreviousEpisode();
+    if (selection) {
+      this.loadEpisode(selection.show.id, selection.episode.id, selection.show.title, selection.episode.title, selection.show.icon, true);
+    }
+  }
+
+  /**
+   * Media key: next track — navigates to the next episode.
+   * Only called when remapSkipToSeek is false; otherwise MediaSessionManager
+   * handles the skip buttons as seeks directly.
+   */
+  private _handleNextTrack(): void {
+    this._cancelAutoAdvance();
+    const selection = this.xmbBrowser.navigateToNextEpisode();
+    if (selection) {
+      this.loadEpisode(selection.show.id, selection.episode.id, selection.show.title, selection.episode.title, selection.show.icon, true);
     }
   }
 
@@ -405,7 +449,8 @@ export class PlaybackOrchestrator extends EventTarget {
         nextSelection.episode.id,
         nextSelection.show.title,
         nextSelection.episode.title,
-        'play' // Auto-advance should continue playing
+        nextSelection.show.icon,
+        'play', // Auto-advance should continue playing
       );
     } else {
       console.log('[Orchestrator] No next episode available for auto-advance');
@@ -417,12 +462,15 @@ export class PlaybackOrchestrator extends EventTarget {
    */
   private _updateXmbState(): void {
     const state = this.getState();
-    
+
     // Push state to XMB browser
     this.xmbBrowser.isPlaying = state.isPlaying;
     this.xmbBrowser.isLoading = state.isLoading;
     this.xmbBrowser.playbackProgress = state.progress;
-    
+
+    // Keep OS notification in sync
+    this.mediaSession.setPlaybackState(state.isPlaying);
+
     // Emit state change event for external listeners
     this.dispatchEvent(new CustomEvent('state-change', { detail: state }));
   }
@@ -483,9 +531,12 @@ export class PlaybackOrchestrator extends EventTarget {
    */
   async destroy(): Promise<void> {
     await this._stopSession();
-    
+
     // Clean up audio element
     this.audio.pause();
     this.audio.src = '';
+
+    // Unregister media session handlers and clear OS notification
+    this.mediaSession.destroy();
   }
 }

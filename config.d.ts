@@ -2,6 +2,12 @@
 
 export interface PlayerConfig {
   tracePerformance?: boolean;
+  // Seek (⏪/⏩) and skip (⏮/⏭) controls are always registered. But some
+  // devices/environments only support skip controls (e.g. Bluetooth headsets
+  // and Android notifications).
+  // Set this to true to remap skip controls to internally also perform seek
+  // behaviour.
+  remapSkipToSeek?: boolean;
 }
 
 export interface AudiobookshelfRepositoryConfig {
@@ -16,7 +22,7 @@ export interface SampleRepositoryConfig {
   // Sample repository has no configuration
 }
 
-export type RepositoryConfig = 
+export type RepositoryConfig =
   | { type: 'audiobookshelf'; config: AudiobookshelfRepositoryConfig }
   | { type: 'sample'; config?: SampleRepositoryConfig };
 

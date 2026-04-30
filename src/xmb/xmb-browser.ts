@@ -1130,6 +1130,42 @@ export class XmbBrowser extends LitElement {
   }
 
   /**
+   * Navigate to the previous episode in the current show
+   * Uses the same animation as manual navigation
+   * @returns Object with previous show and episode, or null if at the first episode
+   */
+  public navigateToPreviousEpisode(): { show: Show; episode: Episode } | null {
+    const show = this.shows[this.currentShowIndex];
+    if (!show) return null;
+
+    const currentEpisodeIndex = this._getCurrentEpisodeIndex(show);
+    const prevEpisodeIndex = currentEpisodeIndex - 1;
+
+    if (prevEpisodeIndex < 0) {
+      return null; // Already at the first episode
+    }
+
+    const prevEpisode = show.episodes[prevEpisodeIndex];
+
+    show.currentEpisodeId = prevEpisode.id;
+
+    // startOffsetY = -1: animate in from one episode above the target
+    this.navigationController.startSnap(
+      0, -1,
+      'vertical',
+      1,
+      1,
+      'auto-advance'
+    );
+
+    this.renderLoopController.ensureHighFrequencyLoop();
+
+    this.lastEmittedEpisode = { showId: show.id, episodeId: prevEpisode.id };
+
+    return { show, episode: prevEpisode };
+  }
+
+  /**
    * Navigate to the next episode in the current show
    * Uses the same animation as manual navigation
    * @returns Object with next show and episode, or null if at the last episode

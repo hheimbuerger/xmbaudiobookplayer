@@ -38,5 +38,6 @@ export const config = {
   // Player configuration
   player: {
     tracePerformance: false,
+    remapSkipToSeek: false,
   },
 };

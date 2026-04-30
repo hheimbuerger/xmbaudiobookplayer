@@ -92,7 +92,7 @@ export class PodcastPlayer extends LitElement {
     }
 
     // Initialize orchestrator (owns audio element and coordinates all playback)
-    this.orchestrator = new PlaybackOrchestrator(this.repository, browser);
+    this.orchestrator = new PlaybackOrchestrator(this.repository, browser, this.config);
 
     // Listen to episode-changed for state persistence
     this.orchestrator.addEventListener('episode-changed', (() => {
@@ -117,7 +117,8 @@ export class PodcastPlayer extends LitElement {
         current.show.id,
         current.episode.id,
         current.show.title,
-        current.episode.title
+        current.episode.title,
+        current.show.icon
       );
     }
   }

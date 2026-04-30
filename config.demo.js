@@ -19,5 +19,7 @@ export const config = {
   // Player configuration
   player: {
     tracePerformance: true,
+    // For audiobooks, skipping makes little sense, so we're always forcing seeks.
+    remapSkipToSeek: true,
   },
 };
