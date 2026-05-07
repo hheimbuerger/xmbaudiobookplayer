@@ -2,7 +2,7 @@
 
 ## Overview
 
-The XMB (Cross Media Bar) browser provides an intuitive interface for navigating and playing podcast episodes.
+The XMB (Cross Media Bar) browser provides an intuitive interface for navigating and playing audiobook episodes.
 
 Inspired by the PlayStation 3 XrossMediaBar, it uses a grid-based navigation system where shows are arranged side-by-side horizontally and episodes are stacked vertically. The one episode in the very center is the active episode, which can be played back inline in the browser. When switching to playback mode, the UI then makes space to display metadata and a scrubber.
 

@@ -2,7 +2,7 @@
 
 ## Overview
 
-This document describes how to correctly sync and restore playback progress with Audiobookshelf server for podcast episodes.
+This document describes how to correctly sync and restore playback progress with Audiobookshelf server for audiobook episodes.
 
 ## Key Learnings
 
@@ -191,6 +191,5 @@ Repeat for new episode
 
 ## Code References
 
-- `demo/audiobookshelf.ts` - API functions for play, sync, and close
-- `demo/app.js` - Session management and sync orchestration
-- `components/audio-player.ts` - Audio player component
+- `src/catalog/audiobookshelf/audiobookshelf.ts` - Repository implementation (API calls, session management)
+- `src/xmb/playback-orchestrator.ts` - Sync orchestration and session lifecycle

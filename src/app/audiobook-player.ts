@@ -7,13 +7,13 @@ import { Show } from '../catalog/media-repository.js';
 import type { PlayerConfig } from '../../config.js';
 
 /**
- * Complete podcast player application component
+ * Audiobook player application component
  * Combines XMB browser, audio player, and session management
- * 
+ *
  * @property {MediaRepository} repository - Media repository instance for data access
  */
-@customElement('podcast-player')
-export class PodcastPlayer extends LitElement {
+@customElement('audiobook-player')
+export class AudiobookPlayer extends LitElement {
   @property({ attribute: false }) repository!: MediaRepository;
   @property({ type: Object }) config: PlayerConfig = {};
 
@@ -55,13 +55,13 @@ export class PodcastPlayer extends LitElement {
 
   private async _loadShows(): Promise<void> {
     try {
-      console.log('[PodcastPlayer] Loading shows...');
+      console.log('[AudiobookPlayer] Loading shows...');
       const shows = await this.repository.getCatalog();
       this.shows = shows;
       this.isCatalogLoading = false;
-      console.log('[PodcastPlayer] Shows loaded:', this.shows.length);
+      console.log('[AudiobookPlayer] Shows loaded:', this.shows.length);
     } catch (error) {
-      console.error('[PodcastPlayer] Failed to load shows:', error);
+      console.error('[AudiobookPlayer] Failed to load shows:', error);
       this.isCatalogLoading = false;
     }
   }
@@ -87,7 +87,7 @@ export class PodcastPlayer extends LitElement {
     const browser = this.shadowRoot?.querySelector('xmb-browser');
 
     if (!browser) {
-      console.error('[PodcastPlayer] Failed to find XMB browser component');
+      console.error('[AudiobookPlayer] Failed to find XMB browser component');
       return;
     }
 
@@ -106,7 +106,7 @@ export class PodcastPlayer extends LitElement {
     if (savedState?.currentShowId && savedState?.currentEpisodeId) {
       const navigated = browser.navigateToEpisode(savedState.currentShowId, savedState.currentEpisodeId);
       if (navigated) {
-        console.log('[PodcastPlayer] Restored to show:', savedState.currentShowId, 'episode:', savedState.currentEpisodeId);
+        console.log('[AudiobookPlayer] Restored to show:', savedState.currentShowId, 'episode:', savedState.currentEpisodeId);
       }
     }
 
@@ -142,7 +142,7 @@ export class PodcastPlayer extends LitElement {
 
       return state;
     } catch (e) {
-      console.error('[PodcastPlayer] Failed to load state:', e);
+      console.error('[AudiobookPlayer] Failed to load state:', e);
       return null;
     }
   }
@@ -165,7 +165,7 @@ export class PodcastPlayer extends LitElement {
         localStorage.setItem('xmb-state', JSON.stringify(state));
       }
     } catch (e) {
-      console.error('[PodcastPlayer] Failed to save state:', e);
+      console.error('[AudiobookPlayer] Failed to save state:', e);
     }
   }
 
@@ -175,13 +175,9 @@ export class PodcastPlayer extends LitElement {
       return html`<div class="app-container">Loading...</div>`;
     }
 
-    // Note: isPlaying, isLoading, and playbackProgress are set directly by the
-    // PlaybackOrchestrator via _updateXmbState(), not via template bindings.
-    // This avoids redundant updates and Lit re-renders during playback.
-
     return html`
       <div class="app-container">
-        <xmb-browser 
+        <xmb-browser
           .shows=${this.shows}
           .config=${this.config}
         ></xmb-browser>
@@ -192,6 +188,6 @@ export class PodcastPlayer extends LitElement {
 
 declare global {
   interface HTMLElementTagNameMap {
-    'podcast-player': PodcastPlayer;
+    'audiobook-player': AudiobookPlayer;
   }
 }

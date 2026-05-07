@@ -2,7 +2,7 @@
 
 ## Overview
 
-This document describes the overall application architecture, showing how all components fit together to create the podcast player application. The application follows a clean **Model-View-Controller (MVC)** architecture pattern.
+This document describes the overall application architecture, showing how all components fit together to create the audiobook player application. The application follows a clean **Model-View-Controller (MVC)** architecture pattern.
 
 For detailed XMB component architecture, see [XMB Architecture](./xmb-architecture.md). For state machine logic, see [XMB Orchestration](./xmb-orchestration.md). For user experience design, see [XMB UX](./xmb-ux.md).
 
@@ -35,7 +35,7 @@ The application follows a clean separation of concerns using the MVC pattern:
 - Calls Model methods for data
 - **The glue that connects everything**
 
-### **Application Shell** - podcast-player (`src/app/podcast-player.ts`)
+### **Application Shell** - audiobook-player (`src/app/audiobook-player.ts`)
 - Loads the catalog (Model)
 - Creates the View and Controller
 - Wires them together
@@ -53,7 +53,7 @@ This clean separation makes the codebase:
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │                     Application Shell                       │
-│                   (src/app/podcast-player.ts)               │
+│                   (src/app/audiobook-player.ts)               │
 │                                                             │
 │  - Loads catalog from repository                            │
 │  - Manages state persistence (localStorage)                 │
@@ -91,24 +91,34 @@ This clean separation makes the codebase:
 ```
 src/
 ├── app/
-│   └── podcast-player.ts          # Application entry point
+│   └── audiobook-player.ts        # Application shell (Lit component)
 ├── catalog/
 │   ├── media-repository.ts        # Repository interface and types
-│   └── audiobookshelf/
-│       └── audiobookshelf.ts      # ABS repository implementation
+│   ├── audiobookshelf/
+│   │   └── audiobookshelf.ts      # Audiobookshelf repository implementation
+│   ├── archiveorg/
+│   │   └── archiveorg.ts          # Archive.org repository implementation
+│   └── sample/
+│       └── sample-repository.ts   # Sample/demo repository
 ├── components/
 │   └── fullscreen-button.ts       # Fullscreen toggle button
+├── init.ts                        # App initialization and repository wiring
+├── vite-env.d.ts                  # TypeScript/Vite environment declarations
 └── xmb/
     ├── xmb-browser.ts             # Visual XMB browser component
+    ├── xmb-config.ts              # Centralized configuration constants
     ├── playback-orchestrator.ts   # Playback coordination & audio element
-    └── controllers/               # Animation, drag, layout controllers
+    ├── media-session-manager.ts   # Media Session API integration
+    ├── components/
+    │   └── debug-overlay.ts       # Performance debug overlay
+    └── controllers/               # Animation, navigation, layout controllers
 ```
 
 ## Layer Responsibilities
 
 ### Application Layer (`src/app/`)
 
-**podcast-player.ts** - Application shell that provides the complete player:
+**audiobook-player.ts** - Application shell that provides the complete player:
 
 **Responsibilities:**
 - Loads catalog from media repository
@@ -136,7 +146,7 @@ src/
 **Provides:**
 - `Show` and `Episode` type definitions
 - `MediaRepository` interface with methods:
-  - `loadCatalog()` - Load all shows and episodes
+  - `getCatalog()` - Load all shows and episodes
   - `startPlayback(showId, episodeId)` - Start playback session
   - `updateProgress(sessionId, position, duration, timeListened)` - Sync progress
   - `endPlayback(sessionId)` - End playback session
@@ -158,8 +168,7 @@ src/
 - Maps ABS data structures to application types
 
 **Files:**
-- `audiobookshelf.ts` - Low-level API client
-- `audiobookshelf-repository.ts` - Repository implementation
+- `audiobookshelf.ts` - API client and repository implementation
 
 ### Components Layer (`src/components/`)
 
@@ -198,7 +207,7 @@ See [XMB Architecture](./xmb-architecture.md) for detailed documentation of the 
 ### Initialization
 
 1. **Application starts:**
-   - podcast-player.ts loads
+   - audiobook-player.ts loads
    - Creates media repository instance
    - Loads catalog from repository
    - Creates XMB browser component with shows
@@ -222,7 +231,7 @@ See [XMB Architecture](./xmb-architecture.md) for detailed documentation of the 
 9. Orchestrator sets system state to 'ready'
 10. Orchestrator updates XMB browser props (isPlaying, isLoading, progress)
 11. Orchestrator emits `episode-changed` event
-12. podcast-player saves state to localStorage
+12. audiobook-player saves state to localStorage
 
 ### User Starts Playback
 
@@ -274,7 +283,7 @@ Auto-advance creates a three-animation sequence for smooth episode transitions:
 - On application close
 
 **Storage:**
-- localStorage (key: 'podcast-player-state')
+- localStorage (key: `'xmb-state'`)
 - JSON format
 
 **Restoration:**
@@ -286,17 +295,7 @@ Auto-advance creates a three-animation sequence for smooth episode transitions:
 
 ### Repository Configuration
 
-Repository is configured via `secrets.ts`:
-
-```typescript
-import { AudiobookshelfConfig } from './src/catalog/audiobookshelf/audiobookshelf-repository.js';
-
-export const ABS_CONFIG: AudiobookshelfConfig = {
-  url: 'https://your-server.com',
-  apiKey: 'your-api-key',
-  libraryId: 'your-library-id',
-};
-```
+Repository is configured via `config.js` in the project root (copy from `config.example.js`). The config selects the repository type and passes repository-specific options. See `config.example.js` for available options.
 
 ### XMB Configuration
 

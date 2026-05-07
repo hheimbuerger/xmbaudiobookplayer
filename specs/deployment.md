@@ -41,7 +41,7 @@ Deploy as a standalone web application with configuration loaded at runtime from
 
 ```bash
 git clone <repository-url>
-cd xmb-podcast-player
+cd xmb-audiobook-player
 npm install
 ```
 
@@ -229,10 +229,10 @@ npm run build:lib
 
 ```html
 <script type="module">
-  import 'xmb-podcast-player/dist/absxrossmediabarcard.js';
-  import { AudiobookshelfRepository, ArchiveOrgRepository } from 'xmb-podcast-player';
+  import 'xmb-audiobook-player/dist/absxrossmediabarcard.js';
+  import { AudiobookshelfRepository, ArchiveOrgRepository } from 'xmb-audiobook-player';
   
-  const player = document.querySelector('podcast-player');
+  const player = document.querySelector('audiobook-player');
   
   // Use Audiobookshelf
   const repository = new AudiobookshelfRepository({
@@ -248,7 +248,7 @@ npm run build:lib
   
   player.repository = repository;
 </script>
-<podcast-player></podcast-player>
+<audiobook-player></audiobook-player>
 ```
 
 **Note:** Lit must be provided by the consuming application (peer dependency).

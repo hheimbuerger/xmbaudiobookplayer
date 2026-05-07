@@ -74,7 +74,7 @@ This distinction exists because reparenting may be called during initialization 
 
 ### Playback State from Orchestrator
 
-The `PlaybackOrchestrator` sets playback state properties (`isPlaying`, `isLoading`, `playbackProgress`) **directly** on the `xmb-browser` component, NOT via template bindings from `podcast-player`.
+The `PlaybackOrchestrator` sets playback state properties (`isPlaying`, `isLoading`, `playbackProgress`) **directly** on the `xmb-browser` component, NOT via template bindings from `audiobook-player`.
 
 **Why direct property setting:**
 - Avoids redundant Lit re-renders in the parent component
@@ -88,7 +88,7 @@ Audio event → Orchestrator._updateXmbState() → xmb-browser.isPlaying = value
                                              → xmb-browser.playbackProgress = value
 ```
 
-**Important:** `podcast-player` does NOT pass these properties via template bindings. It only passes `shows` and `config`.
+**Important:** `audiobook-player` does NOT pass these properties via template bindings. It only passes `shows` and `config`.
 
 ### Manual Playback Properties
 
@@ -413,7 +413,7 @@ _onLowFreqFrame(timestamp) {
 
 **Flow:**
 ```
-config.js → init.ts → podcast-player → xmb-browser → debug-overlay
+config.js → init.ts → audiobook-player → xmb-browser → debug-overlay
 ```
 
 ## Best Practices

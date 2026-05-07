@@ -2,7 +2,7 @@
 
 ## Overview
 
-The XMB (Cross Media Bar) browser is a modular component system for navigating and playing podcast episodes. The architecture separates concerns into distinct modules with clear responsibilities and interfaces.
+The XMB (Cross Media Bar) browser is a modular component system for navigating and playing audiobook episodes. The architecture separates concerns into distinct modules with clear responsibilities and interfaces.
 
 This document describes the technical implementation, code structure, and architectural patterns of the XMB module (`src/xmb/`). For user-facing design and interaction behaviors, see [XMB UX](./xmb-ux.md). For detailed state machine logic and playback coordination, see [XMB Orchestration](./xmb-orchestration.md). For configuration system details, see [XMB Configuration](./xmb-configuration.md).
 
@@ -139,10 +139,10 @@ The XMB module interacts with external components through well-defined interface
 - `MediaRepository` interface for loading episodes and syncing progress
 - `PlaybackSession` type for active playback tracking
 
-**Audio Player Component:**
-- HTML5 audio wrapper (from `src/components/audio-player.ts`)
-- Events: ready, play, pause, seek, timeupdate, ended
-- Methods: play(), pause(), seekTo()
+**Audio Element:**
+- Native HTML5 `Audio` element created directly by `PlaybackOrchestrator`
+- Events: canplay, play, pause, timeupdate, ended, error
+- Controlled via standard `HTMLAudioElement` API
 
 ### Outputs (Events)
 
@@ -160,8 +160,8 @@ The XMB module interacts with external components through well-defined interface
 ### Data Flow
 
 **Downward (to XMB Browser):**
-- `shows: Show[]` - Catalog data (via template binding from podcast-player)
-- `config: PlayerConfig` - Configuration (via template binding from podcast-player)
+- `shows: Show[]` - Catalog data (via template binding from audiobook-player)
+- `config: PlayerConfig` - Configuration (via template binding from audiobook-player)
 - `isPlaying: boolean` - Playback state (set directly by orchestrator)
 - `isLoading: boolean` - Loading state (set directly by orchestrator)
 - `playbackProgress: number` - Current progress 0-1 (set directly by orchestrator)
@@ -356,7 +356,7 @@ See [XMB Orchestration](./xmb-orchestration.md) for detailed intent preservation
 
 Each controller owns its state and provides methods to query it:
 - AnimationController: animation progress values
-- DragController: drag offsets, momentum state, tap detection
+- NavigationController: drag offsets, momentum state, tap detection
 - LayoutCalculator: stateless pure functions
 
 The XMB browser queries controllers during `render()` and `updateVisuals()` but never modifies their state directly.
@@ -527,7 +527,7 @@ SVG elements must be in the SVG namespace to render:
 
 **Controllers:**
 - AnimationController: Test animation progress calculations
-- DragController: Test drag state, momentum, tap detection
+- NavigationController: Test drag state, momentum, tap detection
 - LayoutCalculator: Test pure layout functions
 
 **Orchestrator:**

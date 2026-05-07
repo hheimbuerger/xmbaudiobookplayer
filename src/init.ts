@@ -1,7 +1,7 @@
 // Application initialization
 // This file initializes the player with config from config.js
 
-import './app/podcast-player.js';
+import './app/audiobook-player.js';
 import './components/fullscreen-button.js';
 import { MediaRepository } from './catalog/media-repository.js';
 import { AudiobookshelfRepository } from './catalog/audiobookshelf/audiobookshelf.js';

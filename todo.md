@@ -30,7 +30,7 @@
 [x] Support media keys (currently switching the playback, but not updating the visuals, e.g. switching between playback and browse mode)
 [ ] typography of labels
 [ ] test running playback in the background
-[ ] "podcast" -> "audiobook"
+[x] "podcast" -> "audiobook"
 [ ] Episode artwork loading states / placeholders, and loading animation during catalog initialization
 
 # Release tasks

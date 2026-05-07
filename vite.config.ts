@@ -58,7 +58,7 @@ export default defineConfig({
       : {
           // Library mode: export as reusable component
           lib: {
-            entry: 'src/app/podcast-player.ts',
+            entry: 'src/app/audiobook-player.ts',
             formats: ['es'],
           },
           rollupOptions: {

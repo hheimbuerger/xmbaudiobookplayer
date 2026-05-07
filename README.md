@@ -3,7 +3,7 @@
 > [!NOTE]
 > The project name is a placeholder. Please [submit](https://github.com/hheimbuerger/xmbaudiobookplayer/issues) your suggestions! 🤩
 
-A visually unique audiobook player inspired by the [XrossMediaBar](https://en.wikipedia.org/wiki/XrossMediaBar) user interface from early PlayStation devices, featuring smooth animations and intuitive grid-based navigation.  
+A visually unique audiobook player inspired by the [XrossMediaBar](https://en.wikipedia.org/wiki/XrossMediaBar) user interface from early PlayStation devices, featuring smooth animations and intuitive grid-based navigation.
 
 The navigation grid can be swiped to navigate shows and episodes, with shows arranged side-by-side horizontally and their episodes stacked vertically. Each show remembers its current episode, and each episode remembers its playback progress across sessions.
 The episode in the center of the screen is the active episode, which can be played back inline, revealing a circular scrubber for seeking within the episode.
@@ -13,10 +13,10 @@ Designed for touch screens first and foremost, but supports mouse input to emula
 Supports multiple media backends, including [audiobookshelf](https://www.audiobookshelf.org/) out-of-the-box, with an extensible architecture for adding custom sources.
 
 > [!TIP]
-> 
+>
 > [![Launch Live Demo](https://img.shields.io/badge/✨_Launch-Interactive_Demo-success?style=for-the-badge&labelColor=2ea44f)](https://hheimbuerger.github.io/xmbaudiobookplayer/)
-> 
-> **Recommended:** Tablet or large touchscreen for the best experience  
+>
+> **Recommended:** Tablet or large touchscreen for the best experience
 
 ## Preview
 
@@ -31,6 +31,7 @@ Supports multiple media backends, including [audiobookshelf](https://www.audiobo
 - **Multiple backends** - Audiobookshelf, Archive.org, or sample data
 - **Progress sync** - Playback position remembered across sessions
 - **Inline playback** - Play episodes directly in the interface
+- **Media session, media keys and background playback** - Play in the background, control from OS-level media notifications or media keys, like Bluetooth headsets of car controls
 
 ## Quick Start
 
@@ -77,5 +78,5 @@ MIT
 
 ## Credits
 
-Devised and prompted by @hheimbuerger. Made unique by @cspaeth's idea of inlining the player.  
-Implemented by Claude 4.5 Sonnet.
+Devised and prompted by @hheimbuerger. Made unique by @cspaeth's idea of inlining the player.
+Implemented by Claude 4.5/4.6 Sonnet.

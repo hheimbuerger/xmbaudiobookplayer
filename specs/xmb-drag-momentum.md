@@ -65,7 +65,7 @@ The XMB navigation system uses **physics-based momentum** to implement natural c
 ### Data Flow
 
 ```
-User drags → DragController tracks history
+User drags → NavigationController tracks history
 User releases → Calculate velocity
              → Simulate physics (friction)
              → Calculate target episode
@@ -162,16 +162,11 @@ This was the source of a critical bug where the momentum system calculated posit
 When user releases, we calculate where the item would naturally stop:
 
 ```typescript
-const friction = 0.6;  // Friction coefficient
+const friction = config.momentumFriction;
 const velocity = calculateVelocity();  // From drag history
 const stopDistance = velocity / (1 - friction);  // Natural stopping point
 const targetIndex = Math.round(currentIndex - offset - stopDistance);
 ```
-
-**Example with friction = 0.6:**
-- Velocity: -2.0 (fast upward swipe)
-- Stop distance: -2.0 / 0.4 = -5.0 episodes
-- Target: round(8 - 0.3 - (-5.0)) = round(12.7) = 13
 
 ### Velocity Calculation
 
@@ -220,11 +215,9 @@ When you calculate velocity directly from cursor movement, you get the actual ph
    - Scale compensates by amplifying captured velocity to match perceived effort
 
 **The Sweet Spot:**
-- **Too low (1.0):** Feels heavy, sluggish, frustrating
-- **Just right (2.0-3.0):** Feels responsive, natural, satisfying
-- **Too high (5.0+):** Feels slippery, out of control, oversensitive
-
-**Current value: 2.0** - Makes the UI feel light and responsive without being chaotic.
+- **Too low:** Feels heavy, sluggish, frustrating
+- **Just right:** Feels responsive, natural, satisfying
+- **Too high:** Feels slippery, out of control, oversensitive
 
 ### Animation Duration
 
@@ -235,11 +228,7 @@ const velocityFactor = Math.log(1 + speed * 2) / Math.log(3);
 const duration = minDuration + (maxDuration - minDuration) * velocityFactor;
 ```
 
-- **Slow swipes:** ~150-300ms (quick)
-- **Medium swipes:** ~400-600ms (smooth)
-- **Fast swipes:** ~700-800ms (long coast)
-
-This feels natural because faster swipes take longer to decelerate.
+Slow swipes produce short durations (quick snap feel); fast swipes produce longer durations (extended coast). This feels natural because faster swipes take longer to decelerate.
 
 ### Easing Curve
 
@@ -261,7 +250,7 @@ The system uses snap animation (instead of momentum) in two scenarios:
 
 ### 1. Low Velocity Snap
 
-When velocity is below threshold (`0.01`), momentum would be imperceptible:
+When velocity is below `momentumVelocityThreshold`, momentum would be imperceptible:
 
 ```typescript
 if (speed < velocityThreshold) {
@@ -271,7 +260,7 @@ if (speed < velocityThreshold) {
 ```
 
 **Characteristics:**
-- Fixed 500ms duration
+- Fixed duration
 - Cubic ease-out
 - Used for slow, careful drags
 - Feels precise and controlled
@@ -335,7 +324,6 @@ When navigation ends, three animations are coordinated:
 
 1. **Grid Navigation** (snap or momentum)
    - Animates episode positions to settle at target
-   - Duration: 150-800ms (momentum) or 500ms (snap)
    - Runs in NavigationController
 
 2. **Episode Label Fade Out**
@@ -452,29 +440,28 @@ Located in `src/xmb/xmb-config.ts`:
 
 ### Momentum System Parameters
 
+Located in `src/xmb/xmb-config.ts`:
+
 ```typescript
-momentumVelocityScale: 2.5       // Velocity amplification
-momentumFriction: 0.6            // Friction coefficient (0.9=high, 0.98=low)
-momentumMinDuration: 150         // Minimum coast animation time (ms)
-momentumMaxDuration: 800         // Maximum coast animation time (ms)
-momentumVelocityThreshold: 0.01  // Minimum velocity to trigger coasting
+momentumVelocityScale     // Velocity amplification
+momentumFriction          // Friction coefficient (higher = more momentum, longer coast)
+momentumMinDuration       // Minimum coast animation time (ms)
+momentumMaxDuration       // Maximum coast animation time (ms)
+momentumVelocityThreshold // Minimum velocity to trigger coasting
 ```
 
 ### Tuning Guide
 
 **`momentumFriction`** - Controls how far items coast:
-- **Lower (0.5-0.7):** High friction, shorter coast, more controlled
-- **Higher (0.8-0.95):** Low friction, longer coast, more momentum
-- **Current: 0.6** (moderate)
+- **Lower:** High friction, shorter coast, more controlled
+- **Higher:** Low friction, longer coast, more momentum
 
 **`momentumVelocityScale`** - Amplifies velocity:
 - Higher = more throw distance
 - Lower = less throw distance
-- **Current: 2.5**
 
 **`momentumMinDuration`** / **`momentumMaxDuration`**:
 - Controls coast animation speed range
-- **Current: 150ms - 800ms**
 
 ---
 
@@ -483,7 +470,7 @@ momentumVelocityThreshold: 0.01  // Minimum velocity to trigger coasting
 ### Very Low Velocity
 **Scenario:** User drags slowly and releases  
 **Behavior:** Falls below velocity threshold, uses snap animation instead  
-**Duration:** Fixed 500ms snap
+**Duration:** Fixed snap duration
 
 ### Backward Snap
 **Scenario:** Very low velocity might require snapping backward  
@@ -573,7 +560,7 @@ element.style.opacity = opacity.toString();
 Episode loading is deferred to next tick to avoid blocking animation frames:
 
 ```typescript
-// In podcast-player.ts
+// In audiobook-player.ts
 setTimeout(() => {
   this.orchestrator.loadEpisode(showId, episodeId, ...);
 }, 0);
