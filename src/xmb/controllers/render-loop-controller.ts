@@ -36,7 +36,6 @@ export class RenderLoopController {
   private intervalId: number | null = null;
   private currentMode: RenderMode = 'idle';
   private callbacks: RenderLoopCallbacks;
-  private isTabVisible = true;
   private tracePerformance: boolean;
 
   // Integrated debug stats
@@ -55,11 +54,6 @@ export class RenderLoopController {
   constructor(callbacks: RenderLoopCallbacks, tracePerformance = false) {
     this.callbacks = callbacks;
     this.tracePerformance = tracePerformance;
-
-    // Listen for visibility changes
-    document.addEventListener('visibilitychange', () => {
-      this.isTabVisible = !document.hidden;
-    });
   }
 
   /**
@@ -73,7 +67,7 @@ export class RenderLoopController {
     isPlaying: boolean
   ): void {
     const needsHighFreq = isDragging || isMomentumActive || isSnapping || hasActiveAnimations;
-    const needsLowFreq = isPlaying && this.isTabVisible;
+    const needsLowFreq = isPlaying && !document.hidden;
 
     if (needsHighFreq) {
       this.ensureHighFrequency();

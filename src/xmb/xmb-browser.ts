@@ -247,6 +247,7 @@ export class XmbBrowser extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback();
+    document.addEventListener('visibilitychange', this._onVisibilityChange);
     this.renderLoopController.updateStrategy(
       false, false, false, false, this.isPlaying
     );
@@ -254,9 +255,14 @@ export class XmbBrowser extends LitElement {
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
+    document.removeEventListener('visibilitychange', this._onVisibilityChange);
     this.inputController.detach();
     this.renderLoopController.destroy();
   }
+
+  private readonly _onVisibilityChange = (): void => {
+    this._updateRenderLoopStrategy();
+  };
 
   firstUpdated(): void {
     // Attach input controller - needs shadowRoot which only exists after first render

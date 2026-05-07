@@ -29,7 +29,7 @@
 [x] Refactor: Move isPlaying, isLoading, playbackProgress, and labelData out of Lit's reactive system into the custom render loop -- see section below
 [x] Support media keys (currently switching the playback, but not updating the visuals, e.g. switching between playback and browse mode)
 [ ] typography of labels
-[ ] test running playback in the background
+[x] test running playback in the background
 [x] "podcast" -> "audiobook"
 [ ] Episode artwork loading states / placeholders, and loading animation during catalog initialization
 
@@ -48,3 +48,4 @@
 [ ] HA card build?
 [ ] Haptic feedback on touch devices, e.g. when snapping, scrubbing
 [ ] allow setting a general zoom level or zooming the browser
+[ ] PWA support

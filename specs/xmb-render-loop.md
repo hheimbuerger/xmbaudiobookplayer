@@ -175,7 +175,7 @@ onHighFreqFrame(timestamp: number) => {
 - Significantly reduces CPU usage during playback
 - User can't perceive difference for non-interactive updates
 
-**Note:** Only active when tab is visible. If tab is hidden during playback, goes to idle mode instead.
+**Note:** Only active when tab is visible (`!document.hidden`). If tab is hidden during playback, goes to idle mode instead.
 
 **Frame Callback:**
 ```typescript
@@ -209,7 +209,7 @@ High-Freq ←→ Low-Freq ←→ Idle
 ```typescript
 updateStrategy(isDragging, isMomentumActive, isSnapping, hasActiveAnimations, isPlaying) {
   const needsHighFreq = isDragging || isMomentumActive || isSnapping || hasActiveAnimations;
-  const needsLowFreq = isPlaying && tabVisible;
+  const needsLowFreq = isPlaying && !document.hidden;
 
   if (needsHighFreq) {
     → High-Frequency Mode
@@ -227,8 +227,8 @@ updateStrategy(isDragging, isMomentumActive, isSnapping, hasActiveAnimations, is
 - Momentum ends, no animations → Low-freq (if playing and visible) or Idle
 - Play button pressed → High-freq (for animation), then low-freq (if visible)
 - Pause button pressed → High-freq (for animation), then idle
-- **Tab hidden → Idle (immediately, regardless of playback state)**
-- **Tab shown → Resumes appropriate mode based on current state**
+- **Tab hidden → Idle (immediately)** — `xmb-browser` listens to `visibilitychange` and calls `_updateRenderLoopStrategy()`; controller reads `document.hidden` directly
+- **Tab shown → Resumes appropriate mode** — same path
 
 ## Performance Monitoring
 
@@ -424,10 +424,10 @@ config.js → init.ts → audiobook-player → xmb-browser → debug-overlay
 - `isPlaying` setter (when playback state changes)
 - `isLoading` setter (when loading state changes)
 - High-freq loop completion (when animations finish)
+- `visibilitychange` event (`xmb-browser` listener → `_updateRenderLoopStrategy()`)
 
 **Manually call after:**
 - Drag operations complete
-- Tab visibility changes
 
 **Don't call:**
 - During every frame (controller handles this automatically)
@@ -585,9 +585,8 @@ document.querySelector('xmb-browser').resetDebugStats();
 ### Known Limitations
 
 1. **Low-Freq Frame Times:** Cannot measure actual render time in low-freq mode (browser controls rendering)
-2. **Tab Visibility:** Relies on `visibilitychange` event (may not fire in all scenarios)
-3. **Stats Overhead:** Performance monitoring has small overhead even when overlay is hidden
-4. **DOM Cache Staleness:** If DOM structure changes without calling `refreshDOMRefs()`, cached references become stale (will crash on access - fail-fast)
+2. **Stats Overhead:** Performance monitoring has small overhead even when overlay is hidden
+3. **DOM Cache Staleness:** If DOM structure changes without calling `refreshDOMRefs()`, cached references become stale (will crash on access - fail-fast)
 
 ## Button Reparenting
 
