@@ -31,6 +31,7 @@ Supports multiple media backends, including [audiobookshelf](https://www.audiobo
 - **Multiple backends** - Audiobookshelf, Archive.org, or sample data
 - **Progress sync** - Playback position remembered across sessions
 - **Inline playback** - Play episodes directly in the interface
+- **Highly optimized, super smooth animations**
 - **Media session, media keys and background playback** - Play in the background, control from OS-level media notifications or media keys, like Bluetooth headsets of car controls
 
 ## Quick Start

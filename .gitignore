@@ -16,3 +16,5 @@ dist/
 
 # ESLint cache
 .eslintcache
+/.claude/settings.local.json
+/.playwright-cli/
