@@ -48,6 +48,21 @@ export interface NavigationConfig {
   snapDuration: number;
 }
 
+/**
+ * Result of snap target calculation. Describes the target index to navigate to
+ * and the offsets, expressed in the *post-navigation* reference frame, that
+ * a snap/momentum animation should animate from.
+ */
+export interface SnapTarget {
+  targetShowIndex: number;
+  targetEpisodeIndex: number;
+  showDelta: number;
+  episodeDelta: number;
+  adjustedOffsetX: number;
+  adjustedOffsetY: number;
+  wasClamped: boolean;
+}
+
 export class NavigationController {
   private dragState: DragState;
   private momentumState: MomentumState;
@@ -55,7 +70,8 @@ export class NavigationController {
   private verticalDragModeActive = false;
   private horizontalDragModeActive = false;
   private lastMomentumLogTime = 0;
-  
+  private tracePerformance = false;
+
   // Snap animation state (moved from AnimationController)
   private snapActive = false;
   private snapStartOffsetX = 0;
@@ -253,21 +269,112 @@ export class NavigationController {
    * Check if velocity is high enough for momentum animation
    * @returns Object with decision info
    */
-  public checkMomentumDecision(): { 
-    useMomentum: boolean; 
-    speed: number; 
+  public checkMomentumDecision(): {
+    useMomentum: boolean;
+    speed: number;
     velocity: { x: number; y: number };
     details: { timeWindow: number; distance: { x: number; y: number } };
   } {
     const velocity = this.calculateVelocity();
     const speed = Math.sqrt(velocity.x * velocity.x + velocity.y * velocity.y);
     const details = this.getVelocityDetails();
-    
+
     return {
       useMomentum: speed > this.config.momentumVelocityThreshold,
       speed,
       velocity,
       details
+    };
+  }
+
+  /**
+   * Toggle verbose target/physics logging at runtime.
+   * Logs in this controller for momentum/snap remain unconditional for now;
+   * only the snap-target trace logs respect this flag.
+   */
+  public setTracePerformance(value: boolean): void {
+    this.tracePerformance = value;
+  }
+
+  /**
+   * Calculate the snap target for the current drag using friction-based
+   * deceleration. Pure function: does not mutate controller state.
+   *
+   * The current drag direction selects which axis to simulate. The resulting
+   * offsets are expressed in the *post-navigation* reference frame so a
+   * follow-up snap/momentum animation can animate from those offsets back to 0.
+   *
+   * Returns null if no drag direction has been established.
+   */
+  public calculateSnapTarget(
+    currentShowIndex: number,
+    currentEpisodeIndex: number,
+    showCount: number,
+    episodeCount: number
+  ): SnapTarget | null {
+    if (!this.dragState.direction) {
+      return null;
+    }
+
+    const velocity = this.calculateVelocity();
+    const friction = this.config.momentumFriction;
+
+    let targetShowIndex = currentShowIndex;
+    let targetEpisodeIndex = currentEpisodeIndex;
+    let wasClamped = false;
+
+    if (this.dragState.direction === 'horizontal') {
+      // Simulate friction-based deceleration: distance = velocity / (1 - friction)
+      const naturalStopDistance = velocity.x / (1 - friction);
+      const naturalStopPosition = currentShowIndex - this.dragState.offsetX - naturalStopDistance;
+      const unclampedTarget = Math.round(naturalStopPosition);
+
+      targetShowIndex = Math.max(0, Math.min(showCount - 1, unclampedTarget));
+      wasClamped = unclampedTarget !== targetShowIndex;
+
+      if (this.tracePerformance) {
+        console.log('[TARGET] Horizontal:', {
+          currentIndex: currentShowIndex,
+          currentOffset: this.dragState.offsetX.toFixed(3),
+          velocity: velocity.x.toFixed(3),
+          naturalStopDistance: naturalStopDistance.toFixed(3),
+          naturalStopPosition: naturalStopPosition.toFixed(3),
+          targetIndex: targetShowIndex,
+          delta: targetShowIndex - currentShowIndex
+        });
+      }
+    } else {
+      const naturalStopDistance = velocity.y / (1 - friction);
+      const naturalStopPosition = currentEpisodeIndex - this.dragState.offsetY - naturalStopDistance;
+      const unclampedTarget = Math.round(naturalStopPosition);
+
+      targetEpisodeIndex = Math.max(0, Math.min(episodeCount - 1, unclampedTarget));
+      wasClamped = unclampedTarget !== targetEpisodeIndex;
+
+      if (this.tracePerformance) {
+        console.log('[TARGET] Vertical:', {
+          currentIndex: currentEpisodeIndex,
+          currentOffset: this.dragState.offsetY.toFixed(3),
+          velocity: velocity.y.toFixed(3),
+          naturalStopDistance: naturalStopDistance.toFixed(3),
+          naturalStopPosition: naturalStopPosition.toFixed(3),
+          targetIndex: targetEpisodeIndex,
+          delta: targetEpisodeIndex - currentEpisodeIndex
+        });
+      }
+    }
+
+    const showDelta = targetShowIndex - currentShowIndex;
+    const episodeDelta = targetEpisodeIndex - currentEpisodeIndex;
+
+    return {
+      targetShowIndex,
+      targetEpisodeIndex,
+      showDelta,
+      episodeDelta,
+      adjustedOffsetX: this.dragState.offsetX + showDelta,
+      adjustedOffsetY: this.dragState.offsetY + episodeDelta,
+      wasClamped,
     };
   }
 

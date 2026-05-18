@@ -181,26 +181,9 @@ src/
 
 ### XMB Layer (`src/xmb/`)
 
-See [XMB Architecture](./xmb-architecture.md) for detailed documentation of the XMB component.
+The XMB layer contains the View (`xmb-browser.ts`), the Controller (`playback-orchestrator.ts`), and a set of focused controllers that the view delegates to for input, animation, navigation physics, layout, and the render loop. The orchestrator owns the HTML5 audio element, drives the playback state machine, and sets state on the browser via direct property assignment. The browser is purely visual and emits user-interaction events upward.
 
-**Summary:**
-- **XMB Browser** - Purely visual component for navigation UI
-  - Renders episode grid, animations, progress ring
-  - Handles user gestures (drag, tap, seek)
-  - Emits user interaction events
-  - Receives state via direct property setting from orchestrator
-  - Uses direct DOM manipulation for performance (no Lit re-renders during playback)
-  
-- **Playback Orchestrator** - Central coordinator that owns everything
-  - Owns HTML5 audio element
-  - Manages all playback state (intent, system state, progress)
-  - Listens to XMB browser user events
-  - Listens to audio element events
-  - Sets XMB browser state directly via properties (not via parent template bindings)
-  - Handles auto-advance logic
-  - Syncs progress to repository
-  
-- **Controllers** - Animation, navigation, layout, render loop logic
+For the breakdown of each module inside `src/xmb/`, see [xmb-architecture.md](./xmb-architecture.md). For the orchestrator's state machine, see [xmb-orchestration.md](./xmb-orchestration.md).
 
 ## Data Flow
 

@@ -14,14 +14,18 @@ The XMB module is located in `src/xmb/` and consists of:
 src/xmb/
 ├── xmb-browser.ts             # Main XMB browser component
 ├── xmb-browser.css            # Component styles (imported as string)
+├── xmb-template.ts            # Pure-function render template
 ├── xmb-config.ts              # Centralized configuration constants
 ├── playback-orchestrator.ts   # Playback state coordination
+├── media-session-manager.ts   # Media Session API integration
 ├── components/
 │   └── debug-overlay.ts       # Performance debug overlay
 └── controllers/
     ├── animation-controller.ts           # Animation state management
-    ├── navigation-controller.ts          # Drag, momentum, and snap logic
-    ├── circular-progress-controller.ts   # Circular progress seeking
+    ├── navigation-controller.ts          # Drag, momentum, snap, and physics
+    ├── circular-progress-controller.ts   # Circular progress seek-drag state
+    ├── play-pause-button-controller.ts   # Play/pause button DOM
+    ├── playback-ui-controller.ts         # Progress ring, playhead, playback titles DOM
     ├── input-controller.ts               # DOM event handling
     ├── layout-calculator.ts              # Pure layout functions
     ├── render-loop-controller.ts         # Adaptive render loop (60fps/15fps/idle)
@@ -30,271 +34,76 @@ src/xmb/
 
 ## Module Responsibilities
 
+For the role of the XMB module within the overall MVC architecture (View) and how it relates to the Playback Orchestrator (Controller) and Media Repository (Model), see [application-architecture.md](./application-architecture.md). This document focuses on what lives inside `src/xmb/`.
+
 ### xmb-browser.ts
 
-Main XMB browser component - the visual interface for episode navigation:
+Main XMB browser component. Coordinates the controllers, delegates rendering to `xmb-template.ts`, and applies visual state via direct DOM manipulation. Receives playback state via properties (set directly by the orchestrator) and emits user-action events (`episode-change`, `play-request`, `pause-request`, `seek`). Owns no playback or audio state of its own; owns no physics or layout math — those live in controllers.
 
-**Responsibilities:**
-- Renders episode grid with album art and labels
-- Coordinates between controllers
-- Delegates to controllers for state management
-- Emits events for user actions (episode-change, play-request, pause-request, seek)
-- Pure display component - receives state via props, emits events
-- Manages visual updates via direct DOM manipulation
+### xmb-template.ts
 
-**Dependencies:**
-- Controllers (animation, navigation, circular-progress, input, layout, render-loop, image-preloader)
-- Media repository types (`Show`, `Episode`)
+Pure function that returns the Lit template for the XMB browser's static DOM structure. Takes the shows array, a small handler bag, and an optional debug-stats payload. Emits initial/default values only; all dynamic state (positions, transforms, opacities, progress ring, title text) is applied at runtime by the browser via direct DOM manipulation.
 
 ### playback-orchestrator.ts
 
-Playback state coordination - the state machine that manages playback:
-
-**Responsibilities:**
-- Manages playback state machine (play/pause/loading)
-- Coordinates between audio player and media repository
-- Handles episode loading from repository
-- Syncs progress to repository
-- Preserves user intent across async operations
-- Emits events for state changes and episode changes
-
-**Dependencies:**
-- Media repository interface
-- Audio player component (external to XMB)
-
-See [XMB Orchestration](./xmb-orchestration.md) for detailed state machine logic.
+Playback state coordination. Owns the audio element, the playback state machine, and intent preservation across async operations. Its detailed behavior, state machine, and reconciliation rules live in [xmb-orchestration.md](./xmb-orchestration.md).
 
 ### controllers/animation-controller.ts
 
-Animation state management:
-
-**Responsibilities:**
-- Manages snap animations (episode navigation)
-- Manages play/pause animations (radial push/collapse)
-- Manages fade animations (vertical/horizontal drag modes)
-- Tracks animation progress and completion
-- Returns whether visual update is needed on each update
-
-**Dependencies:**
-- None (pure state management)
+Owns all animation state: play/pause animations (radial push/collapse), fade animations for vertical/horizontal drag modes, button show/hide. Tracks animation progress and reports whether a visual update is needed on each tick. Pure state, no DOM.
 
 ### controllers/navigation-controller.ts
 
-Drag, momentum, and snap logic:
-
-**Responsibilities:**
-- Manages drag state (active, direction, offsets)
-- Implements direction locking with threshold
-- Calculates momentum from drag history
-- Manages vertical/horizontal drag mode activation
-
-**Dependencies:**
-- None (pure state management)
+Owns all navigation state and physics: drag, direction locking, momentum (cubic ease-out with velocity-scaled duration), snap, and friction-based snap-target calculation. Given current indices and bounds, computes where a drag should land (with clamping) and the offsets to animate from in the post-navigation reference frame. Manages vertical/horizontal drag mode activation. Pure state, no DOM.
 
 ### controllers/circular-progress-controller.ts
 
-Circular progress seeking:
+Owns the circular-progress drag state for seeking. Handles angle updates with boundary jump prevention and converts angles to progress values (0–1). Pure state, no DOM — the corresponding DOM updates live in `playback-ui-controller.ts`.
 
-**Responsibilities:**
-- Manages circular progress drag state
-- Handles angle updates with boundary jump prevention
-- Converts angles to progress values (0-1)
+### controllers/play-pause-button-controller.ts
 
-**Dependencies:**
-- None (pure state management)
+Owns the play/pause overlay element and its two icon children. Caches the DOM references on attach, reparents the single button instance to whichever episode is the current centre (so it inherits that episode's transform during drag), and applies scale/opacity/pointer-events plus play/pause icon visibility based on a small state bag. All other concerns (when to play vs. pause, what the animated scale is) live elsewhere.
+
+### controllers/playback-ui-controller.ts
+
+Owns the circular progress ring, the playhead and its hitbox, and the two playback titles. Caches those DOM references and exposes three operations: fade-opacity overlay (applied every visual frame), title text (set on episode change), and a state-driven update for ring offset, playhead position, ring visibility, and loading class. A separate `setProgressOnly` path is used during seek drag, where the visible playhead is driven by the drag angle rather than playback progress.
 
 ### controllers/input-controller.ts
 
-DOM event handling:
-
-**Responsibilities:**
-- Attaches/detaches DOM event listeners
-- Handles mouse and touch events
-- Coordinates between drag, tap, and circular progress interactions
-- Checks event composition paths for UI element detection
-- Prevents synthetic mouse events after touch
-- Detects quick taps vs drags
-
-**Dependencies:**
-- None (delegates to callbacks)
+Owns all DOM event listeners (mouse + touch). Coordinates between drag, tap, and circular-progress interactions; uses event composition paths to detect UI element clicks through the shadow DOM; suppresses synthetic mouse events after touch; distinguishes quick taps from drags. Delegates outcomes to callbacks — knows nothing about navigation or playback.
 
 ### controllers/layout-calculator.ts
 
-Pure layout functions:
-- `calculateEpisodeLayout()`: Position and scale for each episode
-- `calculateOpacity()`: Opacity based on distance and mode
-- `calculateLabelLayout()`: Label positioning and visibility
-- Pure functions with no side effects
-- All layout logic centralized and testable
-- Uses `LayoutContext` object to reduce parameter count
+Pure functions for layout: episode position/scale, opacity based on distance and mode, label positioning and visibility. Takes a `LayoutContext` parameter object; no state, no side effects.
+
+### controllers/render-loop-controller.ts
+
+Owns the adaptive render loop: high-frequency mode (60fps) for drag/momentum/snap/UI animations, low-frequency mode (15fps) for playback progress, and idle when nothing is happening. Selects modes from application state and tracks performance metrics. See [xmb-render-loop.md](./xmb-render-loop.md).
+
+### controllers/image-preloader-controller.ts
+
+Preloads and decodes show/episode icons using `Image.decode()` for async GPU preparation, so show switches do not stutter on first display.
 
 ## External Interfaces
 
-The XMB module interacts with external components through well-defined interfaces:
+The XMB module's external wiring (how it connects to the Playback Orchestrator, audio element, and Media Repository) is described in [application-architecture.md](./application-architecture.md). This section lists only the XMB module's own surface.
 
-### Inputs (Dependencies)
+### Properties (set on `xmb-browser` by the orchestrator)
 
-**Media Repository Interface:**
-- `Show` and `Episode` types (from `src/catalog/media-repository.ts`)
-- `MediaRepository` interface for loading episodes and syncing progress
-- `PlaybackSession` type for active playback tracking
+- `shows` — catalog data
+- `config` — player configuration
+- `isPlaying`, `isLoading`, `playbackProgress` — playback state for display
 
-**Audio Element:**
-- Native HTML5 `Audio` element created directly by `PlaybackOrchestrator`
-- Events: canplay, play, pause, timeupdate, ended, error
-- Controlled via standard `HTMLAudioElement` API
+These three playback properties are set directly via property assignment (not Lit template bindings), which avoids parent re-renders during playback.
 
-### Outputs (Events)
+### Events (emitted by `xmb-browser`)
 
-**XMB Browser Events:**
-- `episode-change` - User navigated to different episode
-- `play-request` - User clicked play button
-- `pause-request` - User clicked pause button
-- `seek` - User dragged progress scrubber
+- `episode-change` — user navigated to a different episode (carries the show/episode)
+- `play-request` — user clicked play
+- `pause-request` — user clicked pause
+- `seek` — user dragged the progress scrubber (carries a 0–1 progress value)
 
-**Orchestrator Events:**
-- `state-change` - Playback state changed
-- `episode-changed` - Episode loaded (for persistence)
-- `episode-ended` - Episode finished (for auto-advance)
-
-### Data Flow
-
-**Downward (to XMB Browser):**
-- `shows: Show[]` - Catalog data (via template binding from audiobook-player)
-- `config: PlayerConfig` - Configuration (via template binding from audiobook-player)
-- `isPlaying: boolean` - Playback state (set directly by orchestrator)
-- `isLoading: boolean` - Loading state (set directly by orchestrator)
-- `playbackProgress: number` - Current progress 0-1 (set directly by orchestrator)
-
-**Important:** Playback state properties are set directly by the orchestrator via property assignment, NOT via template bindings from the parent. This eliminates redundant Lit re-renders during playback.
-
-**Upward (Events from XMB):**
-- User actions flow up as events
-- Orchestrator listens directly to browser events
-- Orchestrator manages state transitions
-
-### Playback State Management
-
-The playback orchestrator implements a state machine with two orthogonal dimensions:
-
-**User Intent:** `'play' | 'pause' | null`
-- What the user wants to happen
-- Preserved across async operations
-
-**System State:** `'ready' | 'loading' | 'error'`
-- What the system can do right now
-- Tracks async operation status
-
-**Derived UI State:**
-- `isPlaying`: `intent === 'play' && system === 'ready'`
-- `isLoading`: `intent === 'play' && system === 'loading'`
-- `isPaused`: `intent !== 'play' && system === 'ready'`
-
-This architecture prevents race conditions by centralizing state and preserving intent.
-
-For detailed state machine logic, reconciliation rules, state transitions, and intent preservation scenarios, see [XMB Orchestration](./xmb-orchestration.md).
-
-### Controller Architecture
-
-The XMB browser delegates to seven specialized controllers:
-
-**AnimationController:**
-- Owns all animation state (snap, play/pause, fade)
-- Provides `update(timestamp)` method called every frame
-- Returns boolean indicating if visual update is needed
-- Provides getters for current animation values
-
-**NavigationController:**
-- Owns all drag state (active, direction, offsets, momentum)
-- Maintains separate `dragState` and `momentumState` objects
-- `dragState` tracks active dragging (cleared when drag ends)
-- `momentumState` preserves direction and velocity for momentum animation
-- **Momentum uses easing-based animation** (not physics simulation)
-  - Calculates exact path from current position to target
-  - Uses cubic ease-out for smooth deceleration
-  - Duration scales with velocity and distance
-  - Guarantees arrival at target with no overshoot
-- Provides methods for drag lifecycle (start, update, end)
-- Calculates momentum from drag history
-- Manages vertical/horizontal drag mode activation
-
-**CircularProgressController:**
-- Owns circular progress drag state
-- Handles angle updates with boundary jump prevention
-- Converts angles to progress values for seeking
-
-**InputController:**
-- Manages all DOM event listeners (mouse, touch)
-- Coordinates between different input types
-- Detects quick taps vs drags
-- Prevents synthetic mouse events after touch
-- Uses event composition paths to detect UI element clicks
-- Delegates to callbacks for actual behavior
-
-**LayoutCalculator:**
-- Pure functions for layout calculations
-- No state, no side effects
-- Takes `LayoutContext` object with all necessary parameters
-- Returns positions, scales, opacities, and label data
-- Reduced parameter count improves readability
-
-**RenderLoopController:**
-- Manages adaptive render loop (60fps high-freq, 15fps low-freq, idle)
-- Automatically switches modes based on application state
-- Tracks performance metrics (FPS, frame times, spikes)
-- See [XMB Render Loop](./xmb-render-loop.md) for details
-
-**ImagePreloaderController:**
-- Preloads and decodes images for smooth display
-- Uses `Image.decode()` API for async GPU preparation
-- Eliminates decode stutter when switching shows
-
-**Benefits:**
-- XMB browser focuses on coordination and rendering
-- Controllers are independently testable
-- Clear separation of concerns (input, navigation, animation, layout, render loop)
-- Easy to modify one aspect without affecting others
-- Input handling completely isolated from business logic
-
-## Event Interfaces
-
-### XMB Browser Events
-
-```typescript
-interface XmbEpisodeChangeEventDetail {
-  showId: string;
-  episodeId: string;
-  show: Show;
-  episode: Episode;
-}
-
-interface XmbSeekEventDetail {
-  progress: number; // 0 to 1
-}
-```
-
-Events: `episode-change`, `play-request`, `pause-request`, `seek`
-
-### Orchestrator Events
-
-```typescript
-interface PlaybackState {
-  intent: 'play' | 'pause' | null;
-  system: 'ready' | 'loading' | 'error';
-  isPlaying: boolean;
-  isLoading: boolean;
-  isPaused: boolean;
-  progress: number;
-  duration: number;
-}
-
-interface EpisodeChangedEventDetail {
-  showId: string;
-  episodeId: string;
-}
-```
-
-Events: `state-change`, `episode-changed`, `episode-ended`
+The orchestrator subscribes to these events and reconciles them against its state machine. For the orchestrator's own event surface, see [xmb-orchestration.md](./xmb-orchestration.md).
 
 ## Edge Case Handling
 
@@ -443,53 +252,26 @@ For detailed configuration documentation, including all available constants, usa
 
 ### Immutable Navigation Calculations
 
-**Pattern:** All navigation target calculations use pure functions that don't mutate state.
+Navigation target calculation is a pure function (`NavigationController.calculateSnapTarget`) that does not mutate state. The browser then applies the target — the single mutation point that updates `currentShowIndex` / `currentEpisodeId` and emits `episode-change` — and finally starts the snap or momentum animation. Keeping these three phases separate prevents mid-calculation reference frame changes, eliminates double-delta bugs, and gives a single source of truth for index updates.
 
-**Implementation:**
-```typescript
-// 1. Calculate target (pure function)
-const target = this._calculateSnapTarget();
-
-// 2. Apply target (single mutation point)
-this._applySnapTarget(target);
-
-// 3. Start animation (visual transition)
-this.navigationController.startMomentum(0, 0, target.adjustedOffsetX, target.adjustedOffsetY);
-```
-
-**Benefits:**
-- No mid-calculation reference frame changes
-- Easy to reason about and test
-- Single source of truth for index updates
-- Prevents double-delta bugs
-- Enables early loading (emit event before animation)
-
-**Early Loading:**
-By separating calculation from application, we can emit the `episode-change` event immediately when drag ends, before the animation starts. This allows episode loading to happen in parallel with the visual transition, significantly reducing perceived loading time.
+**Early Loading:** Because target calculation is decoupled from animation start, `episode-change` is emitted immediately on drag end. Episode loading runs in parallel with the visual transition, reducing perceived loading time.
 
 ### Reference Frame Management in Snap Animations
 
-**CRITICAL:** When snapping to a new show/episode after updating `currentShowIndex` or `currentEpisodeIndex`, the snap offset must be adjusted by the delta to compensate for the reference frame change. Otherwise, animations play in reverse. See `.kiro/steering/xmb-reference-frame-snap.md` for detailed explanation and examples.
-
-**Quick reference:**
-```typescript
-const delta = targetShowIndex - currentShowIndex;
-currentShowIndex = targetShowIndex;
-animationController.startSnap(offsetX + delta, offsetY);
-```
+**CRITICAL:** When snapping to a new show/episode after updating `currentShowIndex` or `currentEpisodeIndex`, the snap offset must be adjusted by the delta to compensate for the reference frame change. Otherwise animations play in reverse. The post-navigation reference frame is the contract that `calculateSnapTarget` returns its `adjustedOffsetX` / `adjustedOffsetY` in. See `.kiro/steering/xmb-reference-frame-snap.md` for the full explanation.
 
 ### Shadow DOM Event Handling
 
 The XMB browser uses shadow DOM, which affects event handling:
 
 **composedPath() for Click Detection:**
-- `e.target` returns host element, not shadow children
-- Must use `e.composedPath()` to find actual clicked element
+- `e.target` returns the host element, not shadow children
+- `e.composedPath()` is used to find the actually clicked element
 - Critical for distinguishing play button clicks from general clicks
 
 **Document-Level Listeners:**
-- `mousemove` and `touchmove` on document for smooth dragging
-- Allows drag to continue when pointer leaves component
+- `mousemove` and `touchmove` are bound on `document` for smooth dragging
+- Allows drag to continue when the pointer leaves the component
 - Properly cleaned up in `disconnectedCallback()`
 
 ### Touch and Mouse Parity
@@ -497,29 +279,18 @@ The XMB browser uses shadow DOM, which affects event handling:
 Full parity between touch and mouse interactions:
 
 **Synthetic Event Prevention:**
-- Touch events followed by synthetic mouse events
+- Touch events are followed by synthetic mouse events
 - `lastTouchTime` tracks recent touches
-- Mouse events ignored within 500ms of touch
+- Mouse events are ignored within 500ms of a touch
 
 **Event Mapping:**
 - Mouse: mousedown → mousemove → mouseup → click
 - Touch: touchstart → touchmove → touchend → click
-- Both use same drag state and logic
+- Both paths share the same drag state and logic
 
 ### SVG Namespace Handling
 
-SVG elements must be in the SVG namespace to render:
-
-**Problem:**
-- Conditionally rendering SVG with `${condition ? html`<circle />` : ''}` creates elements in HTML namespace
-- Elements appear in DOM but don't render
-
-**Solution:**
-- Always render SVG elements
-- Control visibility with CSS (`display`, `visibility`, `opacity`)
-- Or use Lit's `svg` tag function for conditional rendering
-
-**Reference:** See `.kiro/steering/lit-svg-conditional-rendering.md` for details.
+SVG elements must be in the SVG namespace to render. Conditionally rendering SVG via Lit's `html` template creates elements in the HTML namespace — they appear in the DOM but do not render. The XMB browser always renders SVG elements and controls visibility via CSS (`display`, `visibility`, `opacity`). See `.kiro/steering/lit-svg-conditional-rendering.md` for details.
 
 ## Testing Strategy
 

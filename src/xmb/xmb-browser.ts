@@ -1,12 +1,14 @@
-import { LitElement, html, css, PropertyValues, unsafeCSS } from 'lit';
+import { LitElement, css, PropertyValues, unsafeCSS } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 import { Show, Episode } from '../catalog/media-repository.js';
 import { AnimationController } from './controllers/animation-controller.js';
-import { NavigationController } from './controllers/navigation-controller.js';
+import { NavigationController, SnapTarget } from './controllers/navigation-controller.js';
 import { CircularProgressController } from './controllers/circular-progress-controller.js';
 import { InputController } from './controllers/input-controller.js';
 import { ImagePreloaderController } from './controllers/image-preloader-controller.js';
 import { RenderLoopController } from './controllers/render-loop-controller.js';
+import { PlayPauseButtonController } from './controllers/play-pause-button-controller.js';
+import { PlaybackUIController } from './controllers/playback-ui-controller.js';
 import { 
   LayoutConfig,
   LayoutContext,
@@ -15,8 +17,8 @@ import {
   calculateLabelLayout
 } from './controllers/layout-calculator.js';
 import { XMB_CONFIG, XMB_COMPUTED, generateCSSVariables } from './xmb-config.js';
+import { renderXmbTemplate } from './xmb-template.js';
 import styles from './xmb-browser.css?inline';
-import './components/debug-overlay.js';
 import type { PlayerConfig } from '../../config.js';
 
 /**
@@ -40,27 +42,6 @@ interface EpisodeElement {
   element: HTMLElement;
   showIndex: number;
   episodeIndex: number;
-}
-
-/**
- * Cached references to frequently-updated DOM elements.
- * Used for direct DOM manipulation without repeated querySelector calls.
- */
-interface DOMRefs {
-  // Play/pause button (single element, reparented to current episode)
-  playPauseButton: HTMLElement | null;
-  playIcon: SVGElement | null;
-  pauseIcon: SVGElement | null;
-  
-  // Progress ring elements (single instances)
-  progressRing: SVGCircleElement | null;
-  progressTrack: SVGCircleElement | null;
-  playhead: SVGCircleElement | null;
-  playheadHitbox: SVGCircleElement | null;
-  
-  // Playback titles (single instances)
-  playbackShowTitle: HTMLElement | null;
-  playbackEpisodeTitle: HTMLElement | null;
 }
 
 /**
@@ -155,27 +136,16 @@ export class XmbBrowser extends LitElement {
   private inputController!: InputController;
   private renderLoopController!: RenderLoopController;
   private imagePreloaderController!: ImagePreloaderController;
+  private playPauseButtonController = new PlayPauseButtonController();
+  private playbackUIController = new PlaybackUIController();
   private layoutConfig!: LayoutConfig;
 
   // Remaining state
   private episodeElements: EpisodeElement[] = [];
-  
+
   // Navigation label references (cached after render)
   private episodeTitles: Map<string, HTMLElement> = new Map(); // Key: "showIndex-episodeIndex"
   private showTitles: Map<number, HTMLElement> = new Map();    // Key: showIndex
-
-  // DOM reference cache for direct manipulation
-  private domRefs: DOMRefs = {
-    playPauseButton: null,
-    playIcon: null,
-    pauseIcon: null,
-    progressRing: null,
-    progressTrack: null,
-    playhead: null,
-    playheadHitbox: null,
-    playbackShowTitle: null,
-    playbackEpisodeTitle: null,
-  };
 
   constructor() {
     super();
@@ -301,9 +271,11 @@ export class XmbBrowser extends LitElement {
   }
 
   willUpdate(changedProperties: PropertyValues): void {
-    // Update trace performance flag in render loop controller
+    // Propagate trace performance flag to controllers that emit trace logs
     if (changedProperties.has('config')) {
-      this.renderLoopController.setTracePerformance(this.config.tracePerformance ?? false);
+      const trace = this.config.tracePerformance ?? false;
+      this.renderLoopController.setTracePerformance(trace);
+      this.navigationController.setTracePerformance(trace);
     }
     // Note: isPlaying, isLoading, and playbackProgress are now manual properties
     // Their state changes are handled by their setters, not by willUpdate()
@@ -399,61 +371,38 @@ export class XmbBrowser extends LitElement {
   }
 
   /**
-   * Refreshes the DOM reference cache for frequently-updated elements.
+   * Refresh the DOM-owning controllers' element caches.
    * Called after structure changes (when shows array changes).
-   * Uses fail-fast approach - elements should always exist after render.
+   * Fail-fast: elements are expected to exist after render.
    */
   private refreshDOMRefs(): void {
-    // Query play/pause button and its child icons
-    this.domRefs.playPauseButton = this.shadowRoot!.querySelector('.play-pause-overlay') as HTMLElement;
-    this.domRefs.playIcon = this.shadowRoot!.querySelector('.play-icon') as SVGElement;
-    this.domRefs.pauseIcon = this.shadowRoot!.querySelector('.pause-icon') as SVGElement;
-    
-    // Query progress ring elements
-    this.domRefs.progressRing = this.shadowRoot!.querySelector('.circular-progress .progress') as SVGCircleElement;
-    this.domRefs.progressTrack = this.shadowRoot!.querySelector('.circular-progress .track') as SVGCircleElement;
-    this.domRefs.playhead = this.shadowRoot!.querySelector('.circular-progress .playhead') as SVGCircleElement;
-    this.domRefs.playheadHitbox = this.shadowRoot!.querySelector('.circular-progress .playhead-hitbox') as SVGCircleElement;
-    
-    // Query playback title elements
-    this.domRefs.playbackShowTitle = this.shadowRoot!.querySelector('.playback-show-title') as HTMLElement;
-    this.domRefs.playbackEpisodeTitle = this.shadowRoot!.querySelector('.playback-episode-title') as HTMLElement;
+    this.playPauseButtonController.attach(this.shadowRoot!);
+    this.playbackUIController.attach(this.shadowRoot!);
   }
 
   /**
-   * Reparents the play/pause button to the current center episode element.
-   * Uses appendChild() which MOVES the existing element (doesn't clone).
-   * The button inherits the episode's transform and moves with it during drag.
+   * Reparent the play/pause button to the current centre episode element so
+   * it inherits that episode's transform during drag and animations.
    */
   private reparentButtonToCurrentEpisode(): void {
-    // Early return if no shows or no button
-    if (!this.domRefs.playPauseButton) {
-      return;
-    }
-    
     const currentShow = this.shows[this.currentShowIndex];
     if (!currentShow || currentShow.episodes.length === 0) {
       return;
     }
-    
-    // Get current episode index, fallback to 0 if not found
+
     let currentEpisodeIndex = this._getCurrentEpisodeIndex(currentShow);
     if (currentEpisodeIndex === -1) {
       currentEpisodeIndex = 0;
     }
-    
-    // Find the episode element in the cached array
+
     const episodeEntry = this.episodeElements.find(
       e => e.showIndex === this.currentShowIndex && e.episodeIndex === currentEpisodeIndex
     );
-    
-    // Early return if episode element not found (can happen during initial render)
     if (!episodeEntry) {
       return;
     }
-    
-    // Move button to episode element
-    episodeEntry.element.appendChild(this.domRefs.playPauseButton);
+
+    this.playPauseButtonController.reparentTo(episodeEntry.element);
   }
 
   // ============================================================================
@@ -679,57 +628,25 @@ export class XmbBrowser extends LitElement {
       offsetY = snapOffset.y;
     }
 
-    // Update play/pause button scale via direct DOM manipulation
-    // Button scale is animated by AnimationController
-    // ALWAYS show button when playing or loading to ensure it's clickable
-    let buttonScale: number;
-    if (this.isPlaying || this.isLoading) {
-      // Always visible during playback/loading
-      buttonScale = 1.0;
-    } else {
-      // Use animated scale from AnimationController
-      buttonScale = this.animationController.getButtonScale();
-    }
-    
-    // Get animation progress for playback UI opacity
-    const playAnimationProgress = this.animationController.getPlayAnimationProgress();
-    
-    // Update button directly via DOM manipulation
-    // IMPORTANT: Always render at full scale to avoid rasterization issues
-    // Control visibility with opacity only - scaling from 0 causes browser to
-    // rasterize SVG at tiny size, then GPU-scale the bitmap, resulting in blurriness
-    // 
-    // Since the button is reparented to the current episode element, it inherits
-    // the episode's transform and moves with it during drag. We only need to
-    // center it within the episode and control its opacity.
-    // 
-    // Uses fail-fast approach: crash if button is null (use ! operator)
-    const clampedScale = buttonScale < 0.01 ? 0 : buttonScale;
-    // Button is centered within its parent episode element using translate(-50%, -50%)
-    // translateZ(0) ensures GPU compositing for smooth animations
-    this.domRefs.playPauseButton!.style.transform = `translate(-50%, -50%) translateZ(0) scale(${XMB_CONFIG.maxZoom})`;
-    this.domRefs.playPauseButton!.style.opacity = clampedScale.toString();
-    this.domRefs.playPauseButton!.style.pointerEvents = clampedScale > 0 ? 'auto' : 'none';
+    // Always visible when playing/loading (clickable); otherwise driven by AnimationController.
+    const buttonScale = (this.isPlaying || this.isLoading)
+      ? 1.0
+      : this.animationController.getButtonScale();
 
-    // Update playback titles via direct DOM manipulation
-    // These titles show during playback and fade out when paused
-    // Get current show and episode for title text content
+    const playAnimationProgress = this.animationController.getPlayAnimationProgress();
+
+    this.playPauseButtonController.update({
+      scale: buttonScale,
+      isPlaying: this.isPlaying,
+      isLoading: this.isLoading,
+    });
+
+    // Title text + ring/title fade opacity.
     const currentShow = this.shows[this.currentShowIndex];
     const currentEpisodeIndex = currentShow ? this._getCurrentEpisodeIndex(currentShow) : -1;
     const currentEpisode = currentShow?.episodes[currentEpisodeIndex];
-    
-    // Update title text content (fail-fast: crash if elements are null)
-    this.domRefs.playbackShowTitle!.textContent = currentShow?.title ?? '';
-    this.domRefs.playbackEpisodeTitle!.textContent = currentEpisode?.title ?? '';
-    
-    // Update title opacity
-    this.domRefs.playbackShowTitle!.style.opacity = playAnimationProgress.toString();
-    this.domRefs.playbackEpisodeTitle!.style.opacity = playAnimationProgress.toString();
-
-    // Update circular progress SVG opacity via direct DOM manipulation
-    // The progress ring shows during playback and fades out when paused
-    const circularProgress = this.shadowRoot!.querySelector('.circular-progress') as SVGElement;
-    circularProgress.style.opacity = playAnimationProgress.toString();
+    this.playbackUIController.setTitles(currentShow?.title ?? '', currentEpisode?.title ?? '');
+    this.playbackUIController.applyFadeOpacity(playAnimationProgress);
 
     // Cache viewport dimensions for culling off-screen episodes
     const viewportWidth = window.innerWidth;
@@ -876,62 +793,25 @@ export class XmbBrowser extends LitElement {
   }
 
   /**
-   * Updates playback UI elements via direct DOM manipulation without triggering Lit re-renders.
-   * 
-   * This method updates the progress ring, playhead position, play/pause icons, and loading state
-   * directly via cached DOM references. Called from _onLowFreqFrame() during playback.
-   * 
-   * Uses fail-fast approach - crashes if expected elements are not found.
+   * Push current playback state to the PlayPauseButtonController and
+   * PlaybackUIController. Called from the low-frequency render-loop frame
+   * and on playback state transitions.
    */
   private updatePlaybackUI(): void {
-    // Skip progress ring and playhead updates if user is dragging the circular progress
-    // The drag handler (_onCircularProgressMove) updates these directly
-    const isSeekDragging = this.circularProgressController.isDragging();
-    
-    if (!isSeekDragging) {
-      // Update progress ring stroke-dashoffset based on playbackProgress
-      const circumference = 2 * Math.PI * XMB_COMPUTED.progressRadius;
-      const offset = circumference * (1 - this._playbackProgress);
-      this.domRefs.progressRing!.setAttribute('stroke-dashoffset', offset.toString());
-      
-      // Update playhead position based on playbackProgress
-      const shouldShowPlayhead = this._isPlaying && this._playbackProgress > 0;
-      
-      if (shouldShowPlayhead) {
-        // Calculate angle: progress * 2 * Math.PI - Math.PI / 2 (start at top)
-        const angle = this._playbackProgress * 2 * Math.PI - Math.PI / 2;
-        const x = XMB_COMPUTED.progressRadius + Math.cos(angle) * XMB_COMPUTED.progressRadius;
-        const y = XMB_COMPUTED.progressRadius + Math.sin(angle) * XMB_COMPUTED.progressRadius;
-        
-        // Update playhead position via setAttribute
-        const playheadX = x + XMB_CONFIG.progressPadding / 2;
-        const playheadY = y + XMB_CONFIG.progressPadding / 2;
-        
-        this.domRefs.playhead!.setAttribute('cx', playheadX.toString());
-        this.domRefs.playhead!.setAttribute('cy', playheadY.toString());
-        this.domRefs.playheadHitbox!.setAttribute('cx', playheadX.toString());
-        this.domRefs.playheadHitbox!.setAttribute('cy', playheadY.toString());
-      }
-      
-      // Update playhead visibility
-      this.domRefs.playhead!.style.display = shouldShowPlayhead ? 'block' : 'none';
-      this.domRefs.playheadHitbox!.style.display = shouldShowPlayhead ? 'block' : 'none';
-    }
-    
-    // Update progress ring visibility (show when playing)
-    this.domRefs.progressRing!.style.display = this._isPlaying ? 'block' : 'none';
-    
-    // Update play/pause icon visibility based on isPlaying state
-    const isActive = this._isPlaying || this._isLoading;
-    this.domRefs.playIcon!.style.display = isActive ? 'none' : 'block';
-    this.domRefs.pauseIcon!.style.display = isActive ? 'block' : 'none';
-    
-    // Update loading state on progress track
-    if (this._isLoading) {
-      this.domRefs.progressTrack!.classList.add('loading');
-    } else {
-      this.domRefs.progressTrack!.classList.remove('loading');
-    }
+    this.playbackUIController.update({
+      progress: this._playbackProgress,
+      isPlaying: this._isPlaying,
+      isLoading: this._isLoading,
+      isSeekDragging: this.circularProgressController.isDragging(),
+    });
+
+    // Keep icons in sync with playback state. (Scale/transform are owned by
+    // updateVisuals() based on the play animation.)
+    this.playPauseButtonController.update({
+      scale: (this._isPlaying || this._isLoading) ? 1.0 : this.animationController.getButtonScale(),
+      isPlaying: this._isPlaying,
+      isLoading: this._isLoading,
+    });
   }
 
   // ============================================================================
@@ -1042,26 +922,13 @@ export class XmbBrowser extends LitElement {
 
   private _onCircularProgressMove(angle: number): void {
     this.circularProgressController.updateDrag(angle);
-    
-    // Update playhead position via direct DOM manipulation (no Lit re-render)
-    // Use the controller's validated angle (which has jump prevention applied)
+
+    // Use the controller's validated angle (jump prevention applied) and push
+    // the resulting progress straight to the UI; bypasses the regular update()
+    // path so the visible playhead tracks the finger, not the audio element.
     const validatedAngle = this.circularProgressController.getDragAngle();
     const progress = validatedAngle / (2 * Math.PI);
-    const playheadAngle = progress * 2 * Math.PI - Math.PI / 2;
-    const x = XMB_COMPUTED.progressRadius + Math.cos(playheadAngle) * XMB_COMPUTED.progressRadius;
-    const y = XMB_COMPUTED.progressRadius + Math.sin(playheadAngle) * XMB_COMPUTED.progressRadius;
-    const playheadX = x + XMB_CONFIG.progressPadding / 2;
-    const playheadY = y + XMB_CONFIG.progressPadding / 2;
-    
-    this.domRefs.playhead!.setAttribute('cx', playheadX.toString());
-    this.domRefs.playhead!.setAttribute('cy', playheadY.toString());
-    this.domRefs.playheadHitbox!.setAttribute('cx', playheadX.toString());
-    this.domRefs.playheadHitbox!.setAttribute('cy', playheadY.toString());
-    
-    // Update progress ring stroke-dashoffset
-    const circumference = 2 * Math.PI * XMB_COMPUTED.progressRadius;
-    const offset = circumference * (1 - progress);
-    this.domRefs.progressRing!.setAttribute('stroke-dashoffset', offset.toString());
+    this.playbackUIController.setProgressOnly(progress, this._isPlaying);
   }
 
   private _onCircularProgressEnd(): void {
@@ -1272,133 +1139,10 @@ export class XmbBrowser extends LitElement {
   // ============================================================================
 
   /**
-   * Calculate snap target using physics-based momentum simulation
-   * 
-   * Process:
-   * 1. Simulate friction-based deceleration to find natural stopping point
-   * 2. Snap to nearest episode from that point
-   * 3. Return target for animation
-   */
-  private _calculateSnapTarget(): {
-    targetShowIndex: number;
-    targetEpisodeIndex: number;
-    showDelta: number;
-    episodeDelta: number;
-    adjustedOffsetX: number;
-    adjustedOffsetY: number;
-    wasClamped: boolean;
-  } | null {
-    const dragState = this.navigationController.getDragState();
-    if (!dragState.direction) {
-      return null;
-    }
-
-    const currentShow = this.shows[this.currentShowIndex];
-    const currentEpisodeIndex = this._getCurrentEpisodeIndex(currentShow);
-    
-    // Calculate velocity
-    const velocity = this.navigationController.calculateVelocity();
-    
-    let targetShowIndex = this.currentShowIndex;
-    let targetEpisodeIndex = currentEpisodeIndex;
-    
-    if (dragState.direction === 'horizontal') {
-      // Simulate friction-based deceleration to find natural stopping point
-      // Using formula: distance = velocity / (1 - friction)
-      // This gives us where the item would naturally stop with friction
-      const friction = XMB_CONFIG.momentumFriction;
-      const naturalStopDistance = velocity.x / (1 - friction);
-      
-      // Calculate where we'd naturally stop
-      const naturalStopPosition = this.currentShowIndex - dragState.offsetX - naturalStopDistance;
-      
-      // Snap to nearest episode
-      targetShowIndex = Math.max(
-        0,
-        Math.min(this.shows.length - 1, Math.round(naturalStopPosition))
-      );
-      
-      if (this.config.tracePerformance) {
-        console.log('[TARGET] Horizontal:', {
-          currentIndex: this.currentShowIndex,
-          currentOffset: dragState.offsetX.toFixed(3),
-          velocity: velocity.x.toFixed(3),
-          naturalStopDistance: naturalStopDistance.toFixed(3),
-          naturalStopPosition: naturalStopPosition.toFixed(3),
-          targetIndex: targetShowIndex,
-          delta: targetShowIndex - this.currentShowIndex
-        });
-      }
-    } else if (dragState.direction === 'vertical') {
-      // Same physics simulation for vertical
-      const friction = XMB_CONFIG.momentumFriction;
-      const naturalStopDistance = velocity.y / (1 - friction);
-      
-      const naturalStopPosition = currentEpisodeIndex - dragState.offsetY - naturalStopDistance;
-      
-      targetEpisodeIndex = Math.max(
-        0,
-        Math.min(currentShow.episodes.length - 1, Math.round(naturalStopPosition))
-      );
-      
-      if (this.config.tracePerformance) {
-        console.log('[TARGET] Vertical:', {
-          currentIndex: currentEpisodeIndex,
-          currentOffset: dragState.offsetY.toFixed(3),
-          velocity: velocity.y.toFixed(3),
-          naturalStopDistance: naturalStopDistance.toFixed(3),
-          naturalStopPosition: naturalStopPosition.toFixed(3),
-          targetIndex: targetEpisodeIndex,
-          delta: targetEpisodeIndex - currentEpisodeIndex
-        });
-      }
-    }
-    
-    // Calculate deltas
-    const showDelta = targetShowIndex - this.currentShowIndex;
-    const episodeDelta = targetEpisodeIndex - currentEpisodeIndex;
-    
-    // Calculate adjusted offset in NEW reference frame
-    const adjustedOffsetX = dragState.offsetX + showDelta;
-    const adjustedOffsetY = dragState.offsetY + episodeDelta;
-    
-    // Check if target was clamped (natural stop was beyond boundary)
-    let wasClamped = false;
-    if (dragState.direction === 'horizontal') {
-      const friction = XMB_CONFIG.momentumFriction;
-      const naturalStopDistance = velocity.x / (1 - friction);
-      const naturalStopPosition = this.currentShowIndex - dragState.offsetX - naturalStopDistance;
-      const unclampedTarget = Math.round(naturalStopPosition);
-      wasClamped = unclampedTarget !== targetShowIndex;
-    } else if (dragState.direction === 'vertical') {
-      const friction = XMB_CONFIG.momentumFriction;
-      const naturalStopDistance = velocity.y / (1 - friction);
-      const naturalStopPosition = currentEpisodeIndex - dragState.offsetY - naturalStopDistance;
-      const unclampedTarget = Math.round(naturalStopPosition);
-      wasClamped = unclampedTarget !== targetEpisodeIndex;
-    }
-    
-    return {
-      targetShowIndex,
-      targetEpisodeIndex,
-      showDelta,
-      episodeDelta,
-      adjustedOffsetX,
-      adjustedOffsetY,
-      wasClamped,
-    };
-  }
-
-  /**
    * Apply snap target - update indices and emit events
    * This is the ONLY place where currentShowIndex/currentEpisodeId should be updated during navigation
    */
-  private _applySnapTarget(target: {
-    targetShowIndex: number;
-    targetEpisodeIndex: number;
-    showDelta: number;
-    episodeDelta: number;
-  }): void {
+  private _applySnapTarget(target: SnapTarget): void {
     const dragState = this.navigationController.getDragState();
     
     // Update indices if they changed
@@ -1432,7 +1176,14 @@ export class XmbBrowser extends LitElement {
     if (!this.navigationController.isDragging()) return;
 
     // Calculate snap target (pure function, no side effects)
-    const target = this._calculateSnapTarget();
+    const currentShow = this.shows[this.currentShowIndex];
+    const currentEpisodeIndex = this._getCurrentEpisodeIndex(currentShow);
+    const target = this.navigationController.calculateSnapTarget(
+      this.currentShowIndex,
+      currentEpisodeIndex,
+      this.shows.length,
+      currentShow.episodes.length,
+    );
     if (!target) {
       this.navigationController.endDrag();
       // Don't reset didDrag here - let it persist so click handler can see it
@@ -1539,154 +1290,15 @@ export class XmbBrowser extends LitElement {
   // ============================================================================
 
   render() {
-    // Note: Dynamic values like progressOffset, playheadX/Y, and progressOpacity
-    // are now handled by updatePlaybackUI() via direct DOM manipulation.
-    // The template uses initial/default values that will be updated at runtime.
-    
-    const progressRadius = XMB_COMPUTED.progressRadius;
-    const progressCircumference = XMB_COMPUTED.progressCircumference;
-    const progressSize = XMB_COMPUTED.progressSize;
-    
-    // Initial playhead position (at top of circle, progress = 0)
-    const initialPlayheadX = progressRadius + XMB_CONFIG.progressPadding / 2;
-    const initialPlayheadY = XMB_CONFIG.progressPadding / 2;
-
-    return html`
-      ${this.shows.flatMap((show) =>
-      show.episodes.map(
-        (episode, episodeIndex) => {
-          return html`
-              <div
-                class="episode-item"
-                style="width: ${XMB_COMPUTED.iconSize}px; height: ${XMB_COMPUTED.iconSize}px; left: 50%; top: 50%; opacity: 0;"
-                data-episode-id="${episode.id}"
-              >
-                ${(() => {
-                  // Use episode icon if available, otherwise fall back to show icon
-                  const iconToUse = episode.icon || show.icon;
-                  const isEmoji = !iconToUse.startsWith('http');
-                  return html`
-                    <div class="icon-main ${isEmoji ? 'emoji-icon' : ''}">
-                      ${isEmoji
-                        ? html`<span style="font-size: ${XMB_COMPUTED.iconSize * 0.75}px;"
-                                >${iconToUse}</span>`
-                        : html`<img src="${iconToUse}" alt="${episode.title}" />`}
-                    </div>
-                  `;
-                })()}
-                <div class="episode-badge">${episode.episodeNumber || (episodeIndex + 1)}</div>
-              </div>
-            `;
-        }
-      )
-    )}
-      
-      <!-- Play/pause button - single element, always rendered, reparented to current episode -->
-      <!-- Positioned at center of parent episode element, inherits episode's transform during drag -->
-      <!-- Icon visibility is updated via direct DOM manipulation in updatePlaybackUI() -->
-      <div 
-        class="play-pause-overlay"
-        @click=${this._handlePlayPauseClick}
-        style="position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(${XMB_CONFIG.maxZoom}); opacity: 0; pointer-events: none;"
-      >
-        <svg class="play-icon" viewBox="0 0 24 24" preserveAspectRatio="xMidYMid meet" style="display: block">
-          <path d="M8 5v14l11-7z"/>
-        </svg>
-        <svg class="pause-icon" viewBox="0 0 24 24" preserveAspectRatio="xMidYMid meet" style="display: none">
-          <path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z"/>
-        </svg>
-      </div>
-      
-      <!-- Circular progress SVG - always rendered, visibility controlled by opacity -->
-      <!-- Dynamic values (stroke-dashoffset, playhead position, opacity) are updated via direct DOM manipulation -->
-      <svg 
-        class="circular-progress"
-        style="
-          width: ${progressSize}px; 
-          height: ${progressSize}px; 
-          left: 50%; 
-          top: 50%; 
-          transform: translate(-50%, -50%);
-          opacity: 0;
-        "
-        viewBox="0 0 ${progressSize} ${progressSize}"
-      >
-        <circle 
-          class="track"
-          cx="${progressSize / 2}" 
-          cy="${progressSize / 2}" 
-          r="${progressRadius}"
-        />
-        <circle 
-          class="progress"
-          cx="${progressSize / 2}" 
-          cy="${progressSize / 2}" 
-          r="${progressRadius}"
-          stroke-dasharray="${progressCircumference}"
-          stroke-dashoffset="${progressCircumference}"
-          style="display: none"
-        />
-        <circle
-          class="playhead-hitbox"
-          cx="${initialPlayheadX}"
-          cy="${initialPlayheadY}"
-          r="${XMB_CONFIG.playheadHitboxRadius}"
-          style="display: none"
-          @mousedown=${this._handleCircularProgressMouseDown}
-          @touchstart=${this._handleCircularProgressTouchStart}
-        />
-        <circle
-          class="playhead"
-          cx="${initialPlayheadX}"
-          cy="${initialPlayheadY}"
-          r="${XMB_CONFIG.playheadRadius}"
-          style="display: none"
-        />
-      </svg>
-      
-      <!-- Playback titles - always rendered, visibility controlled by opacity -->
-      <!-- Text content and opacity are updated via direct DOM manipulation -->
-      <div 
-        class="playback-show-title"
-        style="
-          top: calc(50% - ${progressRadius + XMB_CONFIG.playbackTitleTopOffset}px);
-          opacity: 0;
-        "
-      ></div>
-      
-      <div 
-        class="playback-episode-title"
-        style="
-          top: calc(50% + ${progressRadius + XMB_CONFIG.playbackTitleBottomOffset}px);
-          opacity: 0;
-        "
-      ></div>
-      
-      <!-- Navigation labels - always rendered, updated via direct DOM manipulation -->
-      <!-- Episode titles: one per episode, shown during vertical drag -->
-      ${this.shows.flatMap((show, showIndex) =>
-        show.episodes.map((episode, episodeIndex) => html`
-          <div 
-            class="episode-title"
-            data-episode-key="${showIndex}-${episodeIndex}"
-            style="left: 50%; top: 50%; opacity: 0;"
-          >${episode.title}</div>
-        `)
-      )}
-      
-      <!-- Show titles: one per show, shown during horizontal drag -->
-      ${this.shows.map((show, showIndex) => html`
-        <div 
-          class="show-title"
-          data-show-index="${showIndex}"
-          style="left: 50%; top: 50%; opacity: 0;"
-        >${show.title}</div>
-      `)}
-    
-    ${this.config.tracePerformance ? html`
-      <debug-overlay .stats=${this.renderLoopController.getDebugStats()}></debug-overlay>
-    ` : ''}
-    `;
+    return renderXmbTemplate({
+      shows: this.shows,
+      handlers: {
+        onPlayPauseClick: this._handlePlayPauseClick,
+        onCircularProgressMouseDown: this._handleCircularProgressMouseDown,
+        onCircularProgressTouchStart: this._handleCircularProgressTouchStart,
+      },
+      debugStats: this.config.tracePerformance ? this.renderLoopController.getDebugStats() : null,
+    });
   }
 
 }
