@@ -10,7 +10,7 @@
     "build:lib": "tsc && vite build",
     "preview": "vite preview",
     "type-check": "tsc --noEmit",
-    "lint": "eslint .",
+    "lint": "oxlint",
     "format": "prettier --write \"**/*.{ts,js,json,md}\""
   },
   "keywords": [],
@@ -18,15 +18,13 @@
   "license": "ISC",
   "type": "module",
   "devDependencies": {
-    "@eslint/js": "^10.0.1",
-    "@types/node": "^24.9.2",
-    "eslint": "^10.17.0",
+    "@types/node": "^26.6.12",
     "eslint-plugin-lit": "^2.4.0",
-    "globals": "^17.15.0",
-    "lit": "^3.3.1",
-    "prettier": "^3.6.2",
-    "typescript": "^5.9.3",
-    "typescript-eslint": "^8.76.0",
-    "vite": "^7.1.12"
+    "lit": "^3.3.3",
+    "oxlint": "^1.98.0",
+    "oxlint-tsgolint": "^7.1.2000",
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4"
   }
 }
