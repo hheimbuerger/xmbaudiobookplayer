@@ -2,6 +2,7 @@
 // This file initializes the player with config from config.js
 
 import './app/audiobook-player.js';
+import type { AudiobookPlayer } from './app/audiobook-player.js';
 import './components/fullscreen-button.js';
 import { MediaRepository } from './catalog/media-repository.js';
 import { AudiobookshelfRepository } from './catalog/audiobookshelf/audiobookshelf.js';
@@ -29,10 +30,10 @@ switch (config.repository.type) {
     repository = new SampleRepository();
     break;
   default:
-    throw new Error(`Unknown repository type: ${(config.repository as any).type}`);
+    throw new Error(`Unknown repository type: ${(config.repository as { type: string }).type}`);
 }
 
 // Create and inject the repository and config
-const player = document.getElementById('player') as any;
+const player = document.getElementById('player') as AudiobookPlayer;
 player.repository = repository;
 player.config = config.player ?? {};

@@ -1,4 +1,4 @@
-import { LitElement, html, css } from 'lit';
+import { LitElement, html, css, PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import '../xmb/xmb-browser.js';
 import { MediaRepository } from '../catalog/media-repository.js';
@@ -45,7 +45,7 @@ export class AudiobookPlayer extends LitElement {
     }
   `;
 
-  willUpdate(changedProperties: Map<string, any>): void {
+  willUpdate(changedProperties: PropertyValues): void {
     // Start loading shows when repository is first set (but don't await)
     if (changedProperties.has('repository') && this.repository && !this.loadingPromise) {
       this.isCatalogLoading = true;
@@ -66,7 +66,7 @@ export class AudiobookPlayer extends LitElement {
     }
   }
 
-  async updated(changedProperties: Map<string, any>): Promise<void> {
+  async updated(changedProperties: PropertyValues): Promise<void> {
     // Setup browser once after shows are loaded and rendered
     if (changedProperties.has('shows') && this.shows.length > 0 && !this.setupComplete) {
       this.setupComplete = true;
@@ -132,7 +132,7 @@ export class AudiobookPlayer extends LitElement {
 
       // Restore current episode IDs by mutating shows (necessary for state restoration)
       if (state.episodeStates) {
-        state.episodeStates.forEach(({ showId, episodeId }: any) => {
+        state.episodeStates.forEach(({ showId, episodeId }: { showId: string; episodeId: string }) => {
           const show = this.shows.find((s) => s.id === showId);
           if (show) {
             show.currentEpisodeId = episodeId;

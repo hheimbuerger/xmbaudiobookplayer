@@ -321,7 +321,7 @@ export class NavigationController {
 
     let targetShowIndex = currentShowIndex;
     let targetEpisodeIndex = currentEpisodeIndex;
-    let wasClamped = false;
+    let wasClamped: boolean;
 
     if (this.dragState.direction === 'horizontal') {
       // Simulate friction-based deceleration: distance = velocity / (1 - friction)
@@ -431,15 +431,17 @@ export class NavigationController {
     this.momentumState.duration = duration;
     this.momentumState.startTime = performance.now();
     
-    console.log('[MOMENTUM] Starting:', {
-      direction: direction || this.dragState.direction,
-      from: fromOffset?.toFixed(3) || initialOffsetX.toFixed(3),
-      to: '0.000',
-      distance: distance.toFixed(3),
-      velocity: speed.toFixed(3),
-      duration: Math.round(duration) + 'ms',
-      targetDelta: targetDelta
-    });
+    if (this.tracePerformance) {
+      console.log('[MOMENTUM] Starting:', {
+        direction: direction || this.dragState.direction,
+        from: fromOffset?.toFixed(3) || initialOffsetX.toFixed(3),
+        to: '0.000',
+        distance: distance.toFixed(3),
+        velocity: speed.toFixed(3),
+        duration: Math.round(duration) + 'ms',
+        targetDelta: targetDelta
+      });
+    }
   }
 
   /**
@@ -474,7 +476,7 @@ export class NavigationController {
     this.momentumState.startOffsetY = this.momentumState.initialOffsetY + deltaY * eased;
 
     // Throttled logging (10 times per second = every 100ms)
-    if (now - this.lastMomentumLogTime >= 100) {
+    if (this.tracePerformance && now - this.lastMomentumLogTime >= 100) {
       this.lastMomentumLogTime = now;
       const direction = this.momentumState.direction;
       if (direction === 'vertical') {
@@ -502,7 +504,7 @@ export class NavigationController {
       this.momentumState.startOffsetX = this.momentumState.targetOffsetX;
       this.momentumState.startOffsetY = this.momentumState.targetOffsetY;
       this.momentumState.active = false;
-      console.log('[MOMENTUM] Animation complete');
+      if (this.tracePerformance) console.log('[MOMENTUM] Animation complete');
       return false;
     }
 
@@ -623,15 +625,17 @@ export class NavigationController {
     
     const distance = Math.sqrt(startOffsetX * startOffsetX + startOffsetY * startOffsetY);
     
-    console.log('[SNAP] Starting:', {
-      direction: direction || 'unknown',
-      from: fromOffset?.toFixed(3) || distance.toFixed(3),
-      to: '0.000',
-      distance: distance.toFixed(3),
-      duration: this.snapDuration + 'ms',
-      reason: reason || 'unknown',
-      targetDelta: targetDelta
-    });
+    if (this.tracePerformance) {
+      console.log('[SNAP] Starting:', {
+        direction: direction || 'unknown',
+        from: fromOffset?.toFixed(3) || distance.toFixed(3),
+        to: '0.000',
+        distance: distance.toFixed(3),
+        duration: this.snapDuration + 'ms',
+        reason: reason || 'unknown',
+        targetDelta: targetDelta
+      });
+    }
   }
 
   /**
@@ -648,7 +652,7 @@ export class NavigationController {
     
     if (progress >= 1) {
       this.snapActive = false;
-      console.log('[SNAP] Animation complete');
+      if (this.tracePerformance) console.log('[SNAP] Animation complete');
       return false;
     }
 

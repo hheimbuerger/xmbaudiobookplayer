@@ -107,6 +107,10 @@ src/
 └── xmb/
     ├── xmb-browser.ts             # Visual XMB browser component
     ├── xmb-config.ts              # Centralized configuration constants
+    ├── xmb-template.ts            # Pure render template
+    ├── episode-visuals.ts         # Per-episode layout/opacity pass
+    ├── playback-transitions.ts    # Play/pause/loading transition rules
+    ├── create-controllers.ts      # Controller construction and wiring
     ├── playback-orchestrator.ts   # Playback coordination & audio element
     ├── media-session-manager.ts   # Media Session API integration
     ├── components/

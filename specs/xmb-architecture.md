@@ -16,6 +16,9 @@ src/xmb/
 ├── xmb-browser.css            # Component styles (imported as string)
 ├── xmb-template.ts            # Pure-function render template
 ├── xmb-config.ts              # Centralized configuration constants
+├── episode-visuals.ts         # Per-episode visual update pass (stateless)
+├── playback-transitions.ts    # Display-state transition side-effects (stateless)
+├── create-controllers.ts      # Factory that constructs the controller bag
 ├── playback-orchestrator.ts   # Playback state coordination
 ├── media-session-manager.ts   # Media Session API integration
 ├── components/
@@ -43,6 +46,18 @@ Main XMB browser component. Coordinates the controllers, delegates rendering to 
 ### xmb-template.ts
 
 Pure function that returns the Lit template for the XMB browser's static DOM structure. Takes the shows array, a small handler bag, and an optional debug-stats payload. Emits initial/default values only; all dynamic state (positions, transforms, opacities, progress ring, title text) is applied at runtime by the browser via direct DOM manipulation.
+
+### episode-visuals.ts
+
+Stateless per-frame pass that applies position, scale, and opacity to each episode element and positions the per-episode and per-show label elements. Takes the shows array, current navigation indices/offsets, animation progresses, layout config, and the cached DOM refs; returns the number of on-screen episodes (for the debug overlay). Viewport-culls off-screen episodes by toggling `display`. Pulls layout math from `layout-calculator.ts` and does the DOM writes itself.
+
+### playback-transitions.ts
+
+Stateless handler for `isPlaying` / `isLoading` flag changes. Given the old and new flag pair plus the animation, navigation, and render-loop controllers, decides which side-effects to fire: start play animation, start pause animation, pin the button to full scale on loading→playing, reset navigation state when leaving paused (skipped for auto-advance, detected via an active snap), and ensure the render loop runs at high frequency for the resulting animation. Emits trace logs when enabled. The browser still owns the immediately-following visual update calls.
+
+### create-controllers.ts
+
+Factory that builds the browser's controller bag from `XMB_CONFIG` / `XMB_COMPUTED` and the host-provided input/render-loop callbacks. Pulls the construction boilerplate out of the browser's constructor so wiring concerns (which config field feeds which controller) live in one place. Does not touch the DOM; the host attaches the DOM-owning controllers later in its `firstUpdated` / `updated` cycle.
 
 ### playback-orchestrator.ts
 
@@ -174,11 +189,6 @@ The XMB browser queries controllers during `render()` and `updateVisuals()` but 
 
 ### Rendering Optimization
 
-**Update Batching:**
-- Multiple state changes within a frame batch into single template update
-- `pendingUpdate` flag prevents duplicate requestUpdate() calls
-- Shallow property comparison for label data (not JSON.stringify)
-
 **Direct Style Manipulation:**
 - Episode positions updated via direct style manipulation in `updateVisuals()`
 - Bypasses Lit template system for high-frequency updates
@@ -217,7 +227,7 @@ The XMB browser queries controllers during `render()` and `updateVisuals()` but 
 **Direct DOM Manipulation:**
 - Playback state uses manual getters/setters (not Lit `@property`)
 - Visual updates via direct style manipulation, not Lit re-renders
-- DOM references cached in `domRefs` object
+- DOM references cached once per structural render: the browser caches episode and label elements, while the button and playback-UI controllers cache their own
 - Zero Lit re-renders during steady-state playback
 
 **RequestAnimationFrame Loop:**

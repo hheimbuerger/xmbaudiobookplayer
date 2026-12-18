@@ -18,9 +18,8 @@ export interface AudiobookshelfRepositoryConfig {
   excludeEpisodeIds?: string[];
 }
 
-export interface SampleRepositoryConfig {
-  // Sample repository has no configuration
-}
+/** Sample repository has no configuration. */
+export type SampleRepositoryConfig = Record<string, never>;
 
 export type RepositoryConfig =
   | { type: 'audiobookshelf'; config: AudiobookshelfRepositoryConfig }

@@ -38,37 +38,21 @@ The `RenderLoopController` is a self-contained component that manages all render
 - Uses callbacks to decouple from XMB browser implementation
 - Automatically resets frame timing when loops stop (prevents false spikes)
 
-### DOM Reference Cache
+### DOM Reference Caches
 
-The XMB browser caches references to frequently-updated DOM elements in a `domRefs` object. This avoids repeated `querySelector` calls during render loops.
+DOM references for frequently-updated elements are cached so render loops avoid repeated `querySelector` calls. Ownership is split across components:
 
-**Cached Elements:**
-```typescript
-private domRefs = {
-  // Play/pause button (reparented to current episode)
-  playPauseButton: HTMLElement,
-  playIcon: SVGElement,
-  pauseIcon: SVGElement,
-  
-  // Progress ring elements
-  progressRing: SVGCircleElement,
-  progressTrack: SVGCircleElement,
-  playhead: SVGCircleElement,
-  playheadHitbox: SVGCircleElement,
-  
-  // Playback titles
-  playbackShowTitle: HTMLElement,
-  playbackEpisodeTitle: HTMLElement,
-};
-```
+- **XmbBrowser** caches the per-episode elements and the episode/show title label elements (`_cacheElements()`, invoked from `refreshDOMRefs()` after structural renders).
+- **PlayPauseButtonController** caches the play/pause button and its two icons.
+- **PlaybackUIController** caches the progress ring, track, playhead, playhead hitbox, and the playback show/episode titles.
 
 **When Refreshed:**
 - After initial render
 - When `shows` array changes (structural change)
 
 **Error Handling:**
-- For DOM refs accessed during normal operation (e.g., `updatePlaybackUI()`): fail-fast - crash if null
-- For `reparentButtonToCurrentEpisode()`: early return with logging - can legitimately be called before DOM is ready
+- For DOM refs accessed during normal operation (the controllers' `update()` methods): fail-fast - crash if null
+- For `reparentButtonToCurrentEpisode()`: early return - can legitimately be called before DOM is ready
 
 This distinction exists because reparenting may be called during initialization before the DOM is fully ready, while other DOM access should only happen after the component is fully rendered.
 

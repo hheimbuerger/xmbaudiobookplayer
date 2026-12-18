@@ -29,6 +29,14 @@ export interface Show {
 }
 
 /**
+ * Index of the show's currently selected episode, or -1 if
+ * `currentEpisodeId` does not match any episode.
+ */
+export function getCurrentEpisodeIndex(show: Show): number {
+  return show.episodes.findIndex((ep) => ep.id === show.currentEpisodeId);
+}
+
+/**
  * Represents an active playback session
  */
 export interface PlaybackSession {

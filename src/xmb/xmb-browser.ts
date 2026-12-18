@@ -1,6 +1,6 @@
 import { LitElement, css, PropertyValues, unsafeCSS } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
-import { Show, Episode } from '../catalog/media-repository.js';
+import { Show, Episode, getCurrentEpisodeIndex } from '../catalog/media-repository.js';
 import { AnimationController } from './controllers/animation-controller.js';
 import { NavigationController, SnapTarget } from './controllers/navigation-controller.js';
 import { CircularProgressController } from './controllers/circular-progress-controller.js';
@@ -9,14 +9,11 @@ import { ImagePreloaderController } from './controllers/image-preloader-controll
 import { RenderLoopController } from './controllers/render-loop-controller.js';
 import { PlayPauseButtonController } from './controllers/play-pause-button-controller.js';
 import { PlaybackUIController } from './controllers/playback-ui-controller.js';
-import { 
-  LayoutConfig,
-  LayoutContext,
-  calculateEpisodeLayout,
-  calculateOpacity,
-  calculateLabelLayout
-} from './controllers/layout-calculator.js';
-import { XMB_CONFIG, XMB_COMPUTED, generateCSSVariables } from './xmb-config.js';
+import { LayoutConfig } from './controllers/layout-calculator.js';
+import { applyEpisodeVisuals, EpisodeElement } from './episode-visuals.js';
+import { handlePlaybackTransition } from './playback-transitions.js';
+import { createControllers } from './create-controllers.js';
+import { XMB_CONFIG, generateCSSVariables } from './xmb-config.js';
 import { renderXmbTemplate } from './xmb-template.js';
 import styles from './xmb-browser.css?inline';
 import type { PlayerConfig } from '../../config.js';
@@ -36,12 +33,6 @@ export interface XmbEpisodeChangeEventDetail {
  */
 export interface XmbSeekEventDetail {
   progress: number; // 0 to 1
-}
-
-interface EpisodeElement {
-  element: HTMLElement;
-  showIndex: number;
-  episodeIndex: number;
 }
 
 /**
@@ -129,16 +120,16 @@ export class XmbBrowser extends LitElement {
     css`${unsafeCSS(styles)}`
   ];
 
-  // Controllers
-  private animationController!: AnimationController;
-  private navigationController!: NavigationController;
-  private circularProgressController!: CircularProgressController;
-  private inputController!: InputController;
-  private renderLoopController!: RenderLoopController;
-  private imagePreloaderController!: ImagePreloaderController;
-  private playPauseButtonController = new PlayPauseButtonController();
-  private playbackUIController = new PlaybackUIController();
-  private layoutConfig!: LayoutConfig;
+  // Controllers (configured + constructed by create-controllers.ts)
+  private animationController: AnimationController;
+  private navigationController: NavigationController;
+  private circularProgressController: CircularProgressController;
+  private inputController: InputController;
+  private renderLoopController: RenderLoopController;
+  private imagePreloaderController: ImagePreloaderController;
+  private playPauseButtonController: PlayPauseButtonController;
+  private playbackUIController: PlaybackUIController;
+  private layoutConfig: LayoutConfig;
 
   // Remaining state
   private episodeElements: EpisodeElement[] = [];
@@ -150,69 +141,27 @@ export class XmbBrowser extends LitElement {
   constructor() {
     super();
 
-    // Initialize animation controller
-    this.animationController = new AnimationController({
-      animationDuration: XMB_CONFIG.animationDuration,
-      verticalDragFadeDuration: XMB_CONFIG.verticalDragFadeDuration,
-      horizontalDragFadeDuration: XMB_CONFIG.horizontalDragFadeDuration,
-      playPauseButtonAnimDuration: XMB_CONFIG.playPauseButtonAnimDuration,
-    });
-
-    // Initialize navigation controller
-    this.navigationController = new NavigationController({
-      showSpacing: XMB_COMPUTED.showSpacingPx,
-      episodeSpacing: XMB_COMPUTED.episodeSpacingPx,
-      directionLockThreshold: XMB_COMPUTED.directionLockThresholdPx,
-      momentumVelocityScale: XMB_CONFIG.momentumVelocityScale,
-      momentumFriction: XMB_CONFIG.momentumFriction,
-      momentumMinDuration: XMB_CONFIG.momentumMinDuration,
-      momentumMaxDuration: XMB_CONFIG.momentumMaxDuration,
-      momentumVelocityThreshold: XMB_CONFIG.momentumVelocityThreshold,
-      snapDuration: XMB_CONFIG.snapDuration,
-    });
-
-    // Initialize circular progress controller
-    this.circularProgressController = new CircularProgressController();
-
-    // Initialize input controller
-    this.inputController = new InputController(
-      {
-        onDragStart: this._onDragStart.bind(this),
-        onDragMove: this._onDragMove.bind(this),
-        onDragEnd: this._onDragEnd.bind(this),
-        onPlayPauseClick: this._onPlayPauseClick.bind(this),
-        onCircularProgressStart: this._onCircularProgressStart.bind(this),
-        onCircularProgressMove: this._onCircularProgressMove.bind(this),
-        onCircularProgressEnd: this._onCircularProgressEnd.bind(this),
-      },
-      {
-        tapTimeThreshold: XMB_CONFIG.tapTimeThreshold,
-        tapDistanceThreshold: XMB_CONFIG.tapDistanceThreshold,
-      }
-    );
-
-    // Initialize render loop controller (includes debug stats)
-    // Note: tracePerformance is set later via property, so we pass false initially
-    // and update it in willUpdate when the property changes
-    this.renderLoopController = new RenderLoopController({
+    const c = createControllers({
+      onDragStart: this._onDragStart.bind(this),
+      onDragMove: this._onDragMove.bind(this),
+      onDragEnd: this._onDragEnd.bind(this),
+      onPlayPauseClick: this._onPlayPauseClick.bind(this),
+      onCircularProgressStart: this._onCircularProgressStart.bind(this),
+      onCircularProgressMove: this._onCircularProgressMove.bind(this),
+      onCircularProgressEnd: this._onCircularProgressEnd.bind(this),
       onHighFreqFrame: this._onHighFreqFrame.bind(this),
       onLowFreqFrame: this._onLowFreqFrame.bind(this),
-    }, false);
+    });
 
-    // Initialize image preloader controller
-    this.imagePreloaderController = new ImagePreloaderController();
-
-    // Initialize layout config
-    this.layoutConfig = {
-      showSpacing: XMB_COMPUTED.showSpacingPx,
-      episodeSpacing: XMB_COMPUTED.episodeSpacingPx,
-      fadeRange: XMB_CONFIG.fadeRange,
-      maxScale: XMB_CONFIG.maxZoom,
-      minScale: XMB_CONFIG.minZoom,
-      scaleDistance: XMB_COMPUTED.scaleDistancePx,
-      radialPushDistance: XMB_CONFIG.radialPushDistance,
-      baseIconSize: XMB_CONFIG.baseIconSize,
-    };
+    this.animationController = c.animation;
+    this.navigationController = c.navigation;
+    this.circularProgressController = c.circularProgress;
+    this.inputController = c.input;
+    this.renderLoopController = c.renderLoop;
+    this.imagePreloaderController = c.imagePreloader;
+    this.playPauseButtonController = c.playPauseButton;
+    this.playbackUIController = c.playbackUI;
+    this.layoutConfig = c.layoutConfig;
   }
 
   connectedCallback(): void {
@@ -245,31 +194,6 @@ export class XmbBrowser extends LitElement {
     }
   }
 
-  /**
-   * Override requestUpdate to track when Lit re-renders are triggered.
-   * This is used for verification during Phase 7 testing.
-   * 
-   * Expected updates during playback:
-   * - 'config' - Parent re-renders when playbackState changes, passes same config object
-   * - 'shows' - Only on initial load or catalog changes
-   * 
-   * Unexpected updates during playback (would indicate a bug):
-   * - No property name (internal requestUpdate call)
-   * - Any property we converted to manual getters (isPlaying, isLoading, playbackProgress)
-   */
-  override requestUpdate(name?: PropertyKey, oldValue?: unknown): void {
-    // Guard against early calls during initialization (before config is set)
-    if (this.config?.tracePerformance) {
-      // Only log unexpected updates - 'config' and 'shows' are expected from parent re-renders
-      const isExpectedUpdate = name === 'config' || name === 'shows';
-      if (!isExpectedUpdate) {
-        console.warn('[LIT] UNEXPECTED requestUpdate:', name ?? 'no property', 
-          this._isPlaying ? '(DURING PLAYBACK!)' : '');
-      }
-    }
-    super.requestUpdate(name, oldValue);
-  }
-
   willUpdate(changedProperties: PropertyValues): void {
     // Propagate trace performance flag to controllers that emit trace logs
     if (changedProperties.has('config')) {
@@ -282,45 +206,45 @@ export class XmbBrowser extends LitElement {
   }
 
   updated(changedProperties: PropertyValues): void {
-    // Only re-cache if the shows array structure changed (not just episode IDs)
-    // Switching shows doesn't change DOM structure, so no need to re-cache
+    // Only re-cache if the shows array structure changed (not just episode IDs).
+    // Switching shows doesn't change DOM structure, so no need to re-cache.
     if (changedProperties.has('shows')) {
       const oldShows = changedProperties.get('shows') as Show[] | undefined;
-      const structureChanged = !oldShows || 
+      const structureChanged = !oldShows ||
         oldShows.length !== this.shows.length ||
         oldShows.some((show, i) => show.episodes.length !== this.shows[i]?.episodes.length);
-      
+
       if (structureChanged) {
         this._cacheElements();
-        
-        // Refresh DOM references after structure changes
         this.refreshDOMRefs();
-        
-        // Note: Don't call reparentButtonToCurrentEpisode() here.
-        // The parent component may restore saved state via navigateToEpisode() after this,
-        // which will position the button correctly. For fresh starts, the button will be
-        // positioned when the first navigation occurs or when navigateToEpisode() is called.
-        
-        // Preload new images
+
+        // Note: don't call reparentButtonToCurrentEpisode() here. The parent
+        // may restore saved state via navigateToEpisode() right after this,
+        // which positions the button itself. For fresh starts, the button
+        // gets placed on the first navigation.
+
         const icons = this.shows.flatMap(show => [
           show.icon,
-          ...show.episodes.map(ep => ep.icon).filter((icon): icon is string => !!icon)
+          ...show.episodes.map(ep => ep.icon).filter((icon): icon is string => !!icon),
         ]);
         this.imagePreloaderController.preload(icons);
-        
-        // Schedule initial visual update after the update cycle completes
-        // Using setTimeout ensures we're not in the update cycle when requestUpdate() is called
-        setTimeout(() => this.updateVisuals(), 0);
+
+        this.updateVisuals();
       }
     }
   }
 
-  private _getCurrentEpisodeIndex(show: Show): number {
-    return show.episodes.findIndex((ep) => ep.id === show.currentEpisodeId);
-  }
-
+  /**
+   * Cache references to per-episode items and to the navigation label
+   * elements (episode titles and rotated show titles). Called after a
+   * structural render so animation frames can mutate without paying for
+   * querySelector each time.
+   */
   private _cacheElements(): void {
     this.episodeElements = [];
+    this.episodeTitles.clear();
+    this.showTitles.clear();
+
     const items = this.shadowRoot?.querySelectorAll('.episode-item');
     if (!items) return;
 
@@ -335,23 +259,7 @@ export class XmbBrowser extends LitElement {
           });
         }
         index++;
-      });
-    });
-    
-    // Cache navigation label references
-    this._cacheLabelElements();
-  }
-  
-  /**
-   * Cache references to navigation label elements.
-   * Called after render to avoid repeated querySelector calls during animation frames.
-   */
-  private _cacheLabelElements(): void {
-    this.episodeTitles.clear();
-    this.showTitles.clear();
-    
-    this.shows.forEach((show, showIndex) => {
-      show.episodes.forEach((_, episodeIndex) => {
+
         const key = `${showIndex}-${episodeIndex}`;
         const episodeTitle = this.shadowRoot!.querySelector(
           `.episode-title[data-episode-key="${key}"]`
@@ -360,7 +268,7 @@ export class XmbBrowser extends LitElement {
           this.episodeTitles.set(key, episodeTitle);
         }
       });
-      
+
       const showTitle = this.shadowRoot!.querySelector(
         `.show-title[data-show-index="${showIndex}"]`
       ) as HTMLElement;
@@ -390,7 +298,7 @@ export class XmbBrowser extends LitElement {
       return;
     }
 
-    let currentEpisodeIndex = this._getCurrentEpisodeIndex(currentShow);
+    let currentEpisodeIndex = getCurrentEpisodeIndex(currentShow);
     if (currentEpisodeIndex === -1) {
       currentEpisodeIndex = 0;
     }
@@ -431,92 +339,19 @@ export class XmbBrowser extends LitElement {
    * @param oldIsLoading - Previous isLoading value
    */
   private _handlePlaybackStateChange(oldIsPlaying: boolean, oldIsLoading: boolean): void {
-    const wasActive = oldIsPlaying || oldIsLoading;
-    const isActive = this._isPlaying || this._isLoading;
-    
-    // Log state transitions for debugging (only when tracePerformance is enabled)
-    if (this.config.tracePerformance && wasActive !== isActive) {
-      const oldState = wasActive ? (oldIsLoading ? 'loading' : 'playing') : 'paused';
-      const newState = isActive ? (this._isLoading ? 'loading' : 'playing') : 'paused';
-      console.log(`[XMB] State transition: ${oldState} → ${newState}`);
-    }
-    
-    // Transition from paused to loading/playing
-    if (!wasActive && isActive) {
-      // Check if we're in auto-advance (snap animation is running)
-      const isAutoAdvance = this.navigationController.isSnapping();
-      
-      if (this.config.tracePerformance) {
-        console.log('[XMB] paused→active transition:', {
-          isAutoAdvance,
-          isLoading: this._isLoading,
-          isPlaying: this._isPlaying,
-          isAnimatingToPlay: this.animationController.isAnimatingToPlay(),
-          action: 'START_PLAY_ANIMATION'
-        });
-      }
-      
-      // Always start play animation when entering active state from paused
-      // This is the ONLY place we start play animation for normal play
-      this.animationController.startPlayAnimation();
-      
-      if (!isAutoAdvance) {
-        // Normal play/load: additional setup
-        
-        // Ensure button is visible immediately (no animation)
-        this.animationController.setButtonScale(1.0);
-        
-        // Reset all drag-related state
-        this.navigationController.resetAllState();
-        
-        // Cancel any ongoing fade animations
-        this.animationController.cancelFadeAnimations();
-      }
-      // else: Auto-advance case - animation started above, button will be shown
-      // when snap completes and loading → playing transition happens
-      
-      // Start high-frequency loop for animation
-      this.renderLoopController.ensureHighFrequencyLoop();
-    } 
-    // Transition from loading/playing to paused
-    else if (wasActive && !isActive) {
-      this.animationController.startPauseAnimation();
-      
-      // Start high-frequency loop for animation
-      this.renderLoopController.ensureHighFrequencyLoop();
-    }
-    // Transition within active states (playing ↔ loading)
-    // This happens during: loading → playing (audio becomes ready)
-    else if (wasActive && isActive) {
-      // Check if we're transitioning from loading to playing
-      const wasLoading = oldIsLoading;
-      const nowPlaying = this._isPlaying;
-      
-      if (wasLoading && nowPlaying) {
-        if (this.config.tracePerformance) {
-          console.log('[XMB] loading→playing transition:', {
-            isAnimatingToPlay: this.animationController.isAnimatingToPlay(),
-            playAnimProgress: this.animationController.getPlayAnimationProgress(),
-            action: 'SET_BUTTON_SCALE_ONLY'
-          });
-        }
-        
-        // loading → playing: audio is ready
-        // For auto-advance, show the button now (animation already started in paused→loading)
-        // For normal play, button is already visible (set in paused→loading)
-        // Either way, ensure button is visible
-        this.animationController.setButtonScale(1.0);
-        
-        // Don't start play animation here - it was already started in paused→loading
-        // Starting it again causes the double-play effect
-      }
-      
-      // Ensure high-frequency loop stays active during state transitions
-      this.renderLoopController.ensureHighFrequencyLoop();
-    }
+    handlePlaybackTransition({
+      oldIsPlaying,
+      oldIsLoading,
+      newIsPlaying: this._isPlaying,
+      newIsLoading: this._isLoading,
+      tracePerformance: this.config.tracePerformance ?? false,
+      animation: this.animationController,
+      navigation: this.navigationController,
+      renderLoop: this.renderLoopController,
+    });
 
-    // Always update visuals immediately when playback state changes
-    // This ensures play/pause icons are toggled without waiting for next frame
+    // Push visuals/icons immediately so the play/pause toggle does not wait
+    // for the next render frame.
     this.updateVisuals();
     this.updatePlaybackUI();
   }
@@ -643,159 +478,38 @@ export class XmbBrowser extends LitElement {
 
     // Title text + ring/title fade opacity.
     const currentShow = this.shows[this.currentShowIndex];
-    const currentEpisodeIndex = currentShow ? this._getCurrentEpisodeIndex(currentShow) : -1;
+    const currentEpisodeIndex = currentShow ? getCurrentEpisodeIndex(currentShow) : -1;
     const currentEpisode = currentShow?.episodes[currentEpisodeIndex];
     this.playbackUIController.setTitles(currentShow?.title ?? '', currentEpisode?.title ?? '');
     this.playbackUIController.applyFadeOpacity(playAnimationProgress);
 
-    // Cache viewport dimensions for culling off-screen episodes
-    const viewportWidth = window.innerWidth;
-    const viewportHeight = window.innerHeight;
-    const viewportHalfWidth = viewportWidth >> 1;
-    const viewportHalfHeight = viewportHeight >> 1;
-    const cullingMargin = 200; // Extra margin to include partially visible episodes
-    let episodesOnScreen = 0;
-
-    // First, reset all labels to hidden (opacity 0)
-    // This ensures labels that are no longer visible are hidden
-    this.episodeTitles.forEach(el => el.style.opacity = '0');
-    this.showTitles.forEach(el => el.style.opacity = '0');
-
-    // Track show title positions for later update (one per show)
-    const showTitleUpdates = new Map<number, { x: number; y: number; opacity: number; color: string }>();
-
-    this.episodeElements.forEach(({ element, showIndex, episodeIndex }) => {
-      const show = this.shows[showIndex];
-      if (!show) return;
-
-      const currentEpisodeIndex = this._getCurrentEpisodeIndex(show);
-      const playAnimationProgress = this.animationController.getPlayAnimationProgress();
-      const verticalDragFadeProgress = this.animationController.getVerticalDragFadeProgress();
-      const horizontalDragFadeProgress = this.animationController.getHorizontalDragFadeProgress();
-
-      // Build layout context
-      const ctx: LayoutContext = {
-        showIndex,
-        episodeIndex,
+    const { episodesOnScreen } = applyEpisodeVisuals(
+      {
+        shows: this.shows,
         currentShowIndex: this.currentShowIndex,
-        currentEpisodeIndex,
         offsetX,
         offsetY,
         playAnimationProgress,
-        verticalDragFadeProgress,
-        horizontalDragFadeProgress,
-        config: this.layoutConfig,
-      };
+        verticalDragFadeProgress: this.animationController.getVerticalDragFadeProgress(),
+        horizontalDragFadeProgress: this.animationController.getHorizontalDragFadeProgress(),
+        layoutConfig: this.layoutConfig,
+      },
+      {
+        episodes: this.episodeElements,
+        episodeTitles: this.episodeTitles,
+        showTitles: this.showTitles,
+      },
+    );
 
-      // Calculate episode layout using layout calculator
-      const layout = calculateEpisodeLayout(ctx);
-
-      // Calculate opacity using layout calculator
-      const showOffsetFromCenter = showIndex - this.currentShowIndex + offsetX;
-      const isCurrentShow = showIndex === this.currentShowIndex;
-      const isCenterEpisode = showIndex === this.currentShowIndex && episodeIndex === currentEpisodeIndex;
-      
-      const opacity = calculateOpacity(ctx, showOffsetFromCenter, isCurrentShow, isCenterEpisode);
-
-      // Check if episode is within viewport bounds
-      const episodeScreenX = viewportHalfWidth + layout.x;
-      const episodeScreenY = viewportHalfHeight + layout.y;
-      
-      const isOnScreen = !(episodeScreenX < -cullingMargin || 
-                           episodeScreenX > viewportWidth + cullingMargin ||
-                           episodeScreenY < -cullingMargin || 
-                           episodeScreenY > viewportHeight + cullingMargin);
-      
-      if (isOnScreen) {
-        episodesOnScreen++;
-      }
-
-      // Apply layout to element (skip transform/opacity updates for off-screen episodes)
-      if (isOnScreen) {
-        element.style.transform = `translate(calc(-50% + ${layout.x}px), calc(-50% + ${layout.y}px)) scale(${layout.scale})`;
-        element.style.opacity = opacity.toString();
-        element.style.display = '';
-      } else {
-        // Hide off-screen episodes to skip rendering
-        element.style.display = 'none';
-      }
-
-      // Update labels for this episode (if visible and on-screen)
-      const episode = show.episodes[episodeIndex];
-      if (episode && opacity > 0 && isOnScreen) {
-        const distanceFromCenter = Math.sqrt(layout.x * layout.x + layout.y * layout.y);
-        const scale = layout.scale * XMB_CONFIG.maxZoom;
-        const isCurrentEpisodeOfShow = episodeIndex === currentEpisodeIndex;
-
-        const labelLayout = calculateLabelLayout(
-          show.title,
-          episode.title,
-          layout.x,
-          layout.y,
-          distanceFromCenter,
-          scale,
-          opacity,
-          isCurrentShow,
-          isCurrentEpisodeOfShow,
-          ctx
-        );
-
-        if (labelLayout) {
-          const key = `${showIndex}-${episodeIndex}`;
-          
-          // Calculate label positions
-          const labelX = labelLayout.x;
-          const labelY = labelLayout.y;
-          const episodeTitleX = labelX + XMB_CONFIG.baseIconSize + XMB_CONFIG.labelSpacing;
-          
-          // Update episode title (shown during vertical drag)
-          if (labelLayout.episodeTitleOpacity > 0) {
-            const episodeTitle = this.episodeTitles.get(key);
-            if (episodeTitle) {
-              episodeTitle.style.left = `calc(50% + ${episodeTitleX}px)`;
-              episodeTitle.style.top = `calc(50% + ${labelY}px)`;
-              episodeTitle.style.transform = 'translateY(-50%)';
-              episodeTitle.style.opacity = labelLayout.episodeTitleOpacity.toString();
-              episodeTitle.style.color = labelLayout.color;
-            }
-          }
-          
-          // Collect show title update data (shown during horizontal drag)
-          // Only store data for the current episode of each show (used to position the show title)
-          if (labelLayout.showTitleOpacity > 0 && isCurrentEpisodeOfShow) {
-            const x = labelX - (XMB_CONFIG.baseIconSize * labelLayout.scale) / 2 - XMB_CONFIG.verticalLabelOffset;
-            const y = labelY + XMB_CONFIG.baseIconSize / 2;
-            showTitleUpdates.set(showIndex, {
-              x,
-              y,
-              opacity: labelLayout.showTitleOpacity,
-              color: labelLayout.color,
-            });
-          }
-        }
-      }
-    });
-    
-    // Update show titles in a separate loop (one per show, not per episode)
-    showTitleUpdates.forEach((update, showIndex) => {
-      const showTitle = this.showTitles.get(showIndex);
-      if (showTitle) {
-        showTitle.style.transform = `translate(${update.x}px, ${update.y}px) rotate(-90deg)`;
-        showTitle.style.opacity = update.opacity.toString();
-        showTitle.style.color = update.color;
-      }
-    });
-    
-    // Report episodes on screen to debug stats
     if (this.config.tracePerformance) {
       this.renderLoopController.setEpisodesOnScreen(episodesOnScreen);
     }
   }
 
   /**
-   * Push current playback state to the PlayPauseButtonController and
-   * PlaybackUIController. Called from the low-frequency render-loop frame
-   * and on playback state transitions.
+   * Push current playback state (progress ring, playhead, titles) to the
+   * PlaybackUIController. The play/pause button itself is driven by
+   * updateVisuals(), which every caller runs first.
    */
   private updatePlaybackUI(): void {
     this.playbackUIController.update({
@@ -803,14 +517,6 @@ export class XmbBrowser extends LitElement {
       isPlaying: this._isPlaying,
       isLoading: this._isLoading,
       isSeekDragging: this.circularProgressController.isDragging(),
-    });
-
-    // Keep icons in sync with playback state. (Scale/transform are owned by
-    // updateVisuals() based on the play animation.)
-    this.playPauseButtonController.update({
-      scale: (this._isPlaying || this._isLoading) ? 1.0 : this.animationController.getButtonScale(),
-      isPlaying: this._isPlaying,
-      isLoading: this._isLoading,
     });
   }
 
@@ -1011,7 +717,7 @@ export class XmbBrowser extends LitElement {
     const show = this.shows[this.currentShowIndex];
     if (!show) return null;
 
-    const currentEpisodeIndex = this._getCurrentEpisodeIndex(show);
+    const currentEpisodeIndex = getCurrentEpisodeIndex(show);
     const prevEpisodeIndex = currentEpisodeIndex - 1;
 
     if (prevEpisodeIndex < 0) {
@@ -1047,7 +753,7 @@ export class XmbBrowser extends LitElement {
     const show = this.shows[this.currentShowIndex];
     if (!show) return null;
 
-    const currentEpisodeIndex = this._getCurrentEpisodeIndex(show);
+    const currentEpisodeIndex = getCurrentEpisodeIndex(show);
     const nextEpisodeIndex = currentEpisodeIndex + 1;
 
     // Check if there's a next episode in the current show
@@ -1177,7 +883,7 @@ export class XmbBrowser extends LitElement {
 
     // Calculate snap target (pure function, no side effects)
     const currentShow = this.shows[this.currentShowIndex];
-    const currentEpisodeIndex = this._getCurrentEpisodeIndex(currentShow);
+    const currentEpisodeIndex = getCurrentEpisodeIndex(currentShow);
     const target = this.navigationController.calculateSnapTarget(
       this.currentShowIndex,
       currentEpisodeIndex,

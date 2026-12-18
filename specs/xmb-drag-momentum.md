@@ -51,9 +51,9 @@ The XMB navigation system uses **physics-based momentum** to implement natural c
 - Handles snap animation (low velocity edge case)
 - Updates position each frame using cubic ease-out
 - Direction locking logic
+- `calculateSnapTarget()` - Pure function that calculates the target episode/show and the adjusted (post-navigation frame) offsets
 
 **XmbBrowser** (`src/xmb/xmb-browser.ts`)
-- `_calculateSnapTarget()` - Pure function that calculates target episode
 - `_applySnapTarget()` - Updates indices and emits episode-change event
 - `updateVisuals()` - Applies positions to DOM via direct manipulation
 
@@ -122,7 +122,7 @@ After _applySnapTarget():
 - Formula: `adjustedOffset = dragOffset + delta`
 - This ensures smooth visual continuity (no jumps)
 
-**Code location:** `_calculateSnapTarget()` in `xmb-browser.ts`
+**Code location:** `calculateSnapTarget()` in `navigation-controller.ts`; `xmb-browser.ts` applies the result in `_applySnapTarget()`
 
 ### Visual Updates and Button Rendering
 

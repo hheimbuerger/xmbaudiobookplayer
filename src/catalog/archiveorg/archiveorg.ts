@@ -27,7 +27,7 @@ interface ArchiveOrgMetadata {
       dir: string;
     }>;
   };
-  [itemId: string]: any; // The curated playlist array
+  [itemId: string]: unknown; // The curated playlist array, keyed by item id
 }
 
 interface AudioTrack {
