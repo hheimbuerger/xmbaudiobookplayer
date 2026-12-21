@@ -257,6 +257,27 @@ This means:
 - User must explicitly request play to see loading UI
 - Provides immediate feedback that play was registered
 
+### Superseded Loads
+
+Every `loadEpisode()` call takes a new load token. After each asynchronous step
+(closing the previous session, starting the new session, the deferred audio setup)
+the load checks whether it is still the latest one. A superseded load:
+- Returns `false` without touching state or the audio element, because the newer load owns both
+- Closes any playback session it opened in the meantime, so no session leaks on the server
+
+This keeps fast episode switching (A → B → C) from ending up playing B while C is shown.
+
+### Pauses and Refusals Not Requested by the User
+
+The orchestrator keeps the UI truthful when audio stops for reasons other than a user request:
+- **Unrequested pause** (headphones disconnected, phone call, another app took audio focus):
+  when the audio element fires `pause` while the system is ready and the intent is `'play'`,
+  the intent becomes `'pause'`. Navigation unlocks and the play button returns.
+  The pause at the natural end of an episode is excluded; `ended` handles that.
+- **Refused `audio.play()`** (e.g. autoplay policy for a play call made after an asynchronous load):
+  the rejection is caught and the intent becomes `'pause'`. An `AbortError`
+  (play interrupted by a pause or a new load) is ignored.
+
 ## Error Handling
 
 If episode loading fails:
@@ -264,6 +285,9 @@ If episode loading fails:
 2. State Manager emits `'state-change'` with error state
 3. UI can display error message
 4. User intent is preserved (can retry)
+
+If the catalog cannot be loaded at all, `AudiobookPlayer` shows the error message in place of the XMB
+instead of staying on the loading text. An empty catalog shows "No shows found."
 
 ## Benefits
 

@@ -42,9 +42,13 @@ Audiobookshelf uses a **session-based approach** for tracking playback:
 {
   "currentTime": 123.45,
   "duration": 1507.44,
-  "timeListened": 10.5  // Time elapsed since last sync
+  "timeListened": 10.5  // Seconds actually listened since last sync
 }
 ```
+
+`timeListened` feeds the user's listening statistics on the server, so it is **real listening time**,
+not the change in position. Seeking (the scrubber, lock-screen seek buttons) must not add to it.
+The orchestrator accumulates the small forward steps between `timeupdate` events and ignores jumps.
 
 #### `/api/session/{sessionId}/close` (POST)
 - **Critical:** Closes the session and persists progress to database
@@ -144,6 +148,18 @@ const newSession = await resolvePlayUrl(config, newItemId, newEpisodeId);
 - Syncing before audio seeks to initial position will send incorrect progress (0.0s)
 - Check loading state before syncing to prevent overwriting resume position
 - Store the duration from the `/play` response and use that
+
+### ❌ Don't: Sync a stale position after a seek
+- The audio element has not fired `timeupdate` yet right after `currentTime` is assigned
+- Update the tracked position to the seek target before syncing, or the old position is sent
+
+### ❌ Don't: Leave a session open when a load is superseded
+- If the user switches episodes again while `/play` is still in flight, the session that
+  comes back late must be closed immediately, and must not set the audio source
+
+### ❌ Don't: Swallow catalog request failures
+- A failed library request (HTTP error, bad API key) must reject `getCatalog()`, not return an empty list,
+  so the UI can show the problem
 
 ### ❌ Don't: Set play intent multiple times
 - Setting play intent while already loading can cause double-play

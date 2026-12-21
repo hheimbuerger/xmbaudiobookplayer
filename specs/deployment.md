@@ -19,7 +19,7 @@ Deploy as a standalone web application with configuration loaded at runtime from
 
 ### Prerequisites
 
-- Node.js 18+ and npm (for building from source)
+- Node.js 20.19+ or 22.12+ (CI uses 24) and npm (for building from source)
 - An Audiobookshelf server with API access (or use Archive.org)
 - A modern web browser (Chrome, Firefox, Safari, Edge)
 - Static web hosting (nginx, Apache, Netlify, Vercel, etc.)

@@ -2,7 +2,6 @@
   "name": "absxrossmediabarcard",
   "version": "1.0.0",
   "description": "",
-  "main": "src/app/audiobook-player.js",
   "scripts": {
     "dev": "vite --port 5900",
     "build": "tsc && vite build",

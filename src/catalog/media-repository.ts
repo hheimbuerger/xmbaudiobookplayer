@@ -58,6 +58,9 @@ export interface MediaRepository {
   /**
    * Get the catalog of available shows and episodes
    * @returns Promise resolving to array of shows
+   * @throws if the catalog as a whole cannot be loaded (e.g. server unreachable
+   *   or credentials rejected), so the app can report it. Individual items that
+   *   fail to load may be skipped.
    */
   getCatalog(): Promise<Show[]>;
 

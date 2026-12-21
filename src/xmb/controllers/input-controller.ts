@@ -63,6 +63,7 @@ export class InputController {
     document.addEventListener('mouseup', this._handleMouseUp);
     document.addEventListener('touchmove', this._handleTouchMove);
     document.addEventListener('touchend', this._handleTouchEnd);
+    document.addEventListener('touchcancel', this._handleTouchCancel);
   }
 
   /**
@@ -78,6 +79,7 @@ export class InputController {
     document.removeEventListener('mouseup', this._handleMouseUp);
     document.removeEventListener('touchmove', this._handleTouchMove);
     document.removeEventListener('touchend', this._handleTouchEnd);
+    document.removeEventListener('touchcancel', this._handleTouchCancel);
     
     this.host = null;
     this.shadowRoot = null;
@@ -158,10 +160,12 @@ export class InputController {
     };
 
     const handleTouchEnd = (): void => {
+      document.removeEventListener('touchmove', handleTouchMove);
+      document.removeEventListener('touchend', handleTouchEnd);
+      document.removeEventListener('touchcancel', handleTouchEnd);
+
       if (this.circularProgressDragging) {
         this.circularProgressDragging = false;
-        document.removeEventListener('touchmove', handleTouchMove);
-        document.removeEventListener('touchend', handleTouchEnd);
         
         // Trigger callback - controller will provide the validated final angle
         this.callbacks.onCircularProgressEnd();
@@ -170,6 +174,9 @@ export class InputController {
 
     document.addEventListener('touchmove', handleTouchMove);
     document.addEventListener('touchend', handleTouchEnd);
+    // The OS can cancel a touch (system gesture, incoming call). Treat it like a
+    // release, otherwise the drag would never end and the render loop never idle.
+    document.addEventListener('touchcancel', handleTouchEnd);
   }
 
   /**
@@ -215,6 +222,11 @@ export class InputController {
 
   private _handleTouchEnd = (): void => {
     this._onDragEnd();
+  };
+
+  private _handleTouchCancel = (): void => {
+    // A cancelled touch ends navigation like a release, but must never count as a tap
+    this._onDragEnd(true);
   };
 
   private _onDragStart(x: number, y: number, e?: MouseEvent | TouchEvent): void {
@@ -263,7 +275,7 @@ export class InputController {
     this.callbacks.onDragMove(deltaX, deltaY);
   }
 
-  private _onDragEnd(): void {
+  private _onDragEnd(cancelled = false): void {
     if (!this.isDragging) return;
 
     // Check if this was a quick tap on the play button
@@ -277,7 +289,7 @@ export class InputController {
     // - User swipes → direction locks → didDrag = true
     // - User releases → isQuickTap = false (because didDrag = true)
     // - Result: Navigation happens, playback does NOT trigger ✓
-    const isQuickTap = this._wasQuickTap() && !this.didDrag;
+    const isQuickTap = !cancelled && this._wasQuickTap() && !this.didDrag;
     
     if (isQuickTap) {
       // Mark that we handled this tap so the click event doesn't double-trigger

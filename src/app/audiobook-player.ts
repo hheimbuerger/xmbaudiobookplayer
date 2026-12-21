@@ -19,6 +19,7 @@ export class AudiobookPlayer extends LitElement {
 
   @state() private shows: Show[] = [];
   @state() private isCatalogLoading = false;
+  @state() private catalogError: string | null = null;
 
   private orchestrator: PlaybackOrchestrator | null = null;
   private setupComplete = false;
@@ -36,6 +37,19 @@ export class AudiobookPlayer extends LitElement {
       height: 100%;
       display: flex;
       flex-direction: column;
+    }
+
+    .status-message {
+      margin: auto;
+      padding: 1em;
+      max-width: 40em;
+      text-align: center;
+      color: #fff;
+      font-family: sans-serif;
+    }
+
+    .status-message.error {
+      color: #ff8a80;
     }
 
     xmb-browser {
@@ -62,6 +76,7 @@ export class AudiobookPlayer extends LitElement {
       console.log('[AudiobookPlayer] Shows loaded:', this.shows.length);
     } catch (error) {
       console.error('[AudiobookPlayer] Failed to load shows:', error);
+      this.catalogError = error instanceof Error ? error.message : String(error);
       this.isCatalogLoading = false;
     }
   }
@@ -171,8 +186,19 @@ export class AudiobookPlayer extends LitElement {
 
   render() {
     // Don't render children until shows are loaded
-    if (this.isCatalogLoading || this.shows.length === 0) {
-      return html`<div class="app-container">Loading...</div>`;
+    if (this.catalogError) {
+      return html`<div class="app-container">
+        <div class="status-message error">
+          Could not load the catalog: ${this.catalogError}<br />
+          Check the repository settings in config.js.
+        </div>
+      </div>`;
+    }
+    if (this.isCatalogLoading || !this.loadingPromise) {
+      return html`<div class="app-container"><div class="status-message">Loading...</div></div>`;
+    }
+    if (this.shows.length === 0) {
+      return html`<div class="app-container"><div class="status-message">No shows found.</div></div>`;
     }
 
     return html`

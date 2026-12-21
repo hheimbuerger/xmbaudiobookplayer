@@ -44,62 +44,70 @@ interface ABSItemDetail {
 export class AudiobookshelfRepository implements MediaRepository {
   constructor(private config: AudiobookshelfConfig) {}
 
+  /**
+   * Fetch all shows of the configured library.
+   * Throws if the library listing cannot be fetched (wrong URL, bad API key,
+   * server down) so the app can tell the user. A single show failing to load
+   * is logged and skipped instead.
+   */
   async getCatalog(): Promise<Show[]> {
-    try {
-      const listResponse = await fetch(
-        `${this.config.url}/api/libraries/${this.config.libraryId}/items?sort=media.metadata.title`,
-        {
-          headers: { Authorization: `Bearer ${this.config.apiKey}` },
-        }
-      );
-      const listData: ABSListResponse = await listResponse.json();
-
-      const shows = await Promise.all(
-        listData.results
-          .filter((item) => !this.config.excludeShowIds?.includes(item.id))
-          .map(async (item) => {
-          const detailResponse = await fetch(
-            `${this.config.url}/api/items/${item.id}`,
-            {
-              headers: { Authorization: `Bearer ${this.config.apiKey}` },
-            }
-          );
-          const detail: ABSItemDetail = await detailResponse.json();
-
-          const coverUrl = `${this.config.url}/api/items/${item.id}/cover`;
-          const episodes = (detail.media.episodes || [])
-            .filter((ep) => !this.config.excludeEpisodeIds?.includes(ep.id))
-            .map((ep): Episode => {
-              // If episode has its own cover, use it; otherwise undefined (will fall back to show cover)
-              const episodeIcon = ep.coverPath 
-                ? `${this.config.url}${ep.coverPath}` 
-                : undefined;
-              
-              return {
-                id: ep.id,
-                title: ep.title,
-                icon: episodeIcon,
-                episodeNumber: ep.episode,
-              };
-            });
-
-          const show: Show = {
-            id: item.id,
-            title: detail.media.metadata.title,
-            icon: coverUrl,
-            currentEpisodeId: episodes.length > 0 ? episodes[0].id : '',
-            episodes,
-          };
-
-          return show;
-        })
-      );
-
-      return shows;
-    } catch (error) {
-      console.error('[ABS] Failed to fetch catalog:', error);
-      return [];
+    const listResponse = await fetch(
+      `${this.config.url}/api/libraries/${this.config.libraryId}/items?sort=media.metadata.title`,
+      {
+        headers: { Authorization: `Bearer ${this.config.apiKey}` },
+      }
+    );
+    if (!listResponse.ok) {
+      throw new Error(`Audiobookshelf library request failed: HTTP ${listResponse.status}`);
     }
+    const listData: ABSListResponse = await listResponse.json();
+
+    const shows = await Promise.all(
+      listData.results
+        .filter((item) => !this.config.excludeShowIds?.includes(item.id))
+        .map(async (item) => {
+        const detailResponse = await fetch(
+          `${this.config.url}/api/items/${item.id}`,
+          {
+            headers: { Authorization: `Bearer ${this.config.apiKey}` },
+          }
+        );
+        if (!detailResponse.ok) {
+          console.error(`[ABS] Skipping show ${item.id}: HTTP ${detailResponse.status}`);
+          return null;
+        }
+        const detail: ABSItemDetail = await detailResponse.json();
+
+        const coverUrl = `${this.config.url}/api/items/${item.id}/cover`;
+        const episodes = (detail.media.episodes || [])
+          .filter((ep) => !this.config.excludeEpisodeIds?.includes(ep.id))
+          .map((ep): Episode => {
+            // If episode has its own cover, use it; otherwise undefined (will fall back to show cover)
+            const episodeIcon = ep.coverPath 
+              ? `${this.config.url}${ep.coverPath}` 
+              : undefined;
+            
+            return {
+              id: ep.id,
+              title: ep.title,
+              icon: episodeIcon,
+              episodeNumber: ep.episode,
+            };
+          });
+
+        const show: Show = {
+          id: item.id,
+          title: detail.media.metadata.title,
+          icon: coverUrl,
+          currentEpisodeId: episodes.length > 0 ? episodes[0].id : '',
+          episodes,
+        };
+
+        return show;
+      })
+    );
+
+    return shows.filter((show): show is Show => show !== null);
   }
 
   async startPlayback(showId: string, episodeId: string): Promise<PlaybackSession | null> {

@@ -295,7 +295,7 @@ Full parity between touch and mouse interactions:
 
 **Event Mapping:**
 - Mouse: mousedown → mousemove → mouseup → click
-- Touch: touchstart → touchmove → touchend → click
+- Touch: touchstart → touchmove → touchend → click (a `touchcancel` ends the drag like a release but never counts as a tap)
 - Both paths share the same drag state and logic
 
 ### SVG Namespace Handling

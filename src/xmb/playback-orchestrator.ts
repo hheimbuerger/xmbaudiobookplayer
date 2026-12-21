@@ -84,8 +84,16 @@ export class PlaybackOrchestrator extends EventTarget {
   private currentDuration = 0;
   private currentTime = 0;
   private lastSyncedPosition = 0;
-  private lastSyncTime = 0;
   private syncThreshold = 10;
+
+  // Real listening time (seconds) accumulated since the last sync.
+  // Seeks are excluded: only small forward steps between timeupdate events count.
+  private listenedSinceSync = 0;
+  private lastTickPosition = 0;
+
+  // Incremented on every loadEpisode() call. An in-flight load that finds a
+  // newer token after an await has been superseded and must back off.
+  private loadToken = 0;
   
   // Auto-advance tracking
   private autoAdvanceTimeout: number | null = null;
@@ -103,7 +111,7 @@ export class PlaybackOrchestrator extends EventTarget {
       this.audio,
       () => this.requestPlay(),
       () => this.requestPause(),
-      (seconds) => { this.audio.currentTime = seconds; this._syncNow(); },
+      (seconds) => this.seekToTime(seconds),
       () => this._handlePreviousTrack(),
       () => this._handleNextTrack(),
       { remapSkipToSeek: config.remapSkipToSeek },
@@ -210,16 +218,24 @@ export class PlaybackOrchestrator extends EventTarget {
     // else: preserveIntent === false, clear intent (manual episode change)
     
     // Enter loading state
+    const token = ++this.loadToken;
     this.systemState = 'loading';
     this.userIntent = savedIntent; // Set intent (may be null, 'play', or 'pause')
     this._emitStateChange();
 
     // Stop current session
     await this._stopSession();
+    if (token !== this.loadToken) return false; // Superseded by a newer load
 
     try {
       // Start new session
       const session = await this.mediaRepository.startPlayback(showId, episodeId);
+      if (token !== this.loadToken) {
+        // A newer load took over while this request was in flight: release the
+        // session we just opened instead of letting it leak on the server.
+        if (session) await this.mediaRepository.endPlayback(session.sessionId);
+        return false;
+      }
       if (!session) {
         console.error('[Orchestrator] Failed to start playback session');
         this.systemState = 'error';
@@ -231,11 +247,16 @@ export class PlaybackOrchestrator extends EventTarget {
       this.currentShowId = showId;
       this.currentEpisodeId = episodeId;
       this.currentDuration = session.duration;
+      this.currentTime = session.startTime;
       this.lastSyncedPosition = session.startTime;
-      this.lastSyncTime = session.startTime;
+      this.lastTickPosition = session.startTime;
+      this.listenedSinceSync = 0;
 
       // Load audio in orchestrator (deferred to avoid update cycle issues)
       await Promise.resolve();
+      // A newer load starting in this gap closes the session we just stored
+      // via its own _stopSession(), so there is nothing to clean up here.
+      if (token !== this.loadToken) return false;
       this.audio.src = session.playbackUrl;
       this.audio.currentTime = session.startTime;
       this.audio.load();
@@ -250,6 +271,7 @@ export class PlaybackOrchestrator extends EventTarget {
       return true;
     } catch (error) {
       console.error('[Orchestrator] Error loading episode:', error);
+      if (token !== this.loadToken) return false;
       this.systemState = 'error';
       this._emitStateChange();
       return false;
@@ -261,10 +283,20 @@ export class PlaybackOrchestrator extends EventTarget {
    */
   seekToProgress(progress: number): void {
     if (this.currentDuration > 0) {
-      const newTime = progress * this.currentDuration;
-      this.audio.currentTime = newTime;
-      this._syncNow(); // Sync immediately after seek
+      this.seekToTime(progress * this.currentDuration);
     }
+  }
+
+  /**
+   * Seek to an absolute position in seconds and sync it immediately
+   */
+  seekToTime(seconds: number): void {
+    this.audio.currentTime = seconds;
+    // The audio element's timeupdate has not fired yet, so update our own
+    // view of the position first, otherwise the sync would send the old one.
+    this.currentTime = seconds;
+    this.lastTickPosition = seconds;
+    void this._syncNow();
   }
 
   /**
@@ -283,7 +315,7 @@ export class PlaybackOrchestrator extends EventTarget {
     // Only act if system is ready
     if (state.system === 'ready') {
       if (state.intent === 'play') {
-        this.audio.play();
+        this._startAudio();
       } else if (state.intent === 'pause') {
         this.audio.pause();
       }
@@ -292,6 +324,20 @@ export class PlaybackOrchestrator extends EventTarget {
     // If system is loading, intent will be fulfilled when canplay event fires
     
     this._updateXmbState();
+  }
+
+  /**
+   * Call audio.play() and handle the browser refusing it (e.g. autoplay policy
+   * after an async load). Without this the UI would claim "playing" forever.
+   */
+  private _startAudio(): void {
+    this.audio.play().catch((error: unknown) => {
+      // AbortError: play() was interrupted by pause() or a new load. Not a failure.
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      console.warn('[Orchestrator] audio.play() was rejected:', error);
+      this.userIntent = 'pause';
+      this._updateXmbState();
+    });
   }
 
   /**
@@ -320,6 +366,12 @@ export class PlaybackOrchestrator extends EventTarget {
     this.audio.addEventListener('pause', async () => {
       console.log('[Orchestrator] Audio pause event');
       if (this.systemState === 'ready') {
+        // Pause we did not ask for (headphones unplugged, phone call, another
+        // app took audio focus): drop the play intent so the UI shows paused.
+        // The end of an episode also fires 'pause', but that is handled by 'ended'.
+        if (this.userIntent === 'play' && !this.audio.ended) {
+          this.userIntent = 'pause';
+        }
         await this._syncNow();
       }
       this._updateXmbState();
@@ -328,6 +380,13 @@ export class PlaybackOrchestrator extends EventTarget {
     // Playback position updated
     this.audio.addEventListener('timeupdate', async () => {
       this.currentTime = this.audio.currentTime;
+
+      // Accumulate real listening time; a jump (seek) is not listening
+      const step = this.currentTime - this.lastTickPosition;
+      if (step > 0 && step <= 2) {
+        this.listenedSinceSync += step;
+      }
+      this.lastTickPosition = this.currentTime;
 
       // Periodic sync during playback
       if (this.currentSession && this.systemState === 'ready') {
@@ -496,7 +555,7 @@ export class PlaybackOrchestrator extends EventTarget {
     this.currentEpisodeId = null;
     this.currentDuration = 0;
     this.lastSyncedPosition = 0;
-    this.lastSyncTime = 0;
+    this.listenedSinceSync = 0;
   }
 
   /**
@@ -513,10 +572,10 @@ export class PlaybackOrchestrator extends EventTarget {
       return;
     }
 
-    const timeListened = Math.max(0, currentTime - this.lastSyncTime);
+    const timeListened = this.listenedSinceSync;
 
     this.lastSyncedPosition = currentTime;
-    this.lastSyncTime = currentTime;
+    this.listenedSinceSync = 0;
 
     await this.mediaRepository.updateProgress(
       this.currentSession.sessionId,
