@@ -58,7 +58,8 @@ export default defineConfig({
       : {
           // Library mode: export as reusable component
           lib: {
-            entry: 'src/app/audiobook-player.ts',
+            entry: 'src/index.ts',
+            fileName: 'absxrossmediabarcard',
             formats: ['es'],
           },
           rollupOptions: {

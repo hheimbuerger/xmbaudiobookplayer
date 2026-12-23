@@ -4,7 +4,7 @@ import '../xmb/xmb-browser.js';
 import { MediaRepository } from '../catalog/media-repository.js';
 import { PlaybackOrchestrator } from '../xmb/playback-orchestrator.js';
 import { Show } from '../catalog/media-repository.js';
-import type { PlayerConfig } from '../../config.js';
+import type { PlayerConfig } from '../player-config.js';
 
 /**
  * Audiobook player application component

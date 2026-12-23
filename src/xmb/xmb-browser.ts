@@ -16,7 +16,7 @@ import { createControllers } from './create-controllers.js';
 import { XMB_CONFIG, generateCSSVariables } from './xmb-config.js';
 import { renderXmbTemplate } from './xmb-template.js';
 import styles from './xmb-browser.css?inline';
-import type { PlayerConfig } from '../../config.js';
+import type { PlayerConfig } from '../player-config.js';
 
 /**
  * Event detail for episode-change event

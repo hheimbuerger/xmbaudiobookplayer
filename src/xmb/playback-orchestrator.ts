@@ -1,7 +1,7 @@
 import { MediaRepository, PlaybackSession } from '../catalog/media-repository.js';
 import type { XmbBrowser } from './xmb-browser.js';
 import { MediaSessionManager } from './media-session-manager.js';
-import type { PlayerConfig } from '../../config.js';
+import type { PlayerConfig } from '../player-config.js';
 
 /**
  * User's desired playback state

@@ -103,6 +103,8 @@ src/
 ├── components/
 │   └── fullscreen-button.ts       # Fullscreen toggle button
 ├── init.ts                        # App initialization and repository wiring
+├── index.ts                       # Public entry point of the library build
+├── player-config.ts               # PlayerConfig type (runtime player options)
 ├── vite-env.d.ts                  # TypeScript/Vite environment declarations
 └── xmb/
     ├── xmb-browser.ts             # Visual XMB browser component

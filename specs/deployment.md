@@ -223,35 +223,40 @@ Build as a library for integration into other projects:
 npm run build:lib
 ```
 
-**Output:** `dist/absxrossmediabarcard.js` - ES module that can be imported
+**Output:**
+- `dist/absxrossmediabarcard.js` - ES module, built from the public entry point `src/index.ts`
+- `dist/types/` - TypeScript declarations
 
 ### Usage in Other Projects
 
+The package is not published to npm. Build it, then install it from its local path, for example
+`npm install ../XMBAudiobookPlayer lit`. Importing it registers the `<audiobook-player>` element.
+
 ```html
-<script type="module">
-  import 'xmb-audiobook-player/dist/absxrossmediabarcard.js';
-  import { AudiobookshelfRepository, ArchiveOrgRepository } from 'xmb-audiobook-player';
-  
-  const player = document.querySelector('audiobook-player');
-  
-  // Use Audiobookshelf
-  const repository = new AudiobookshelfRepository({
-    url: 'https://your-server.com',
-    apiKey: 'your-key',
-    libraryId: 'your-library-id'
-  });
-  
-  // Or use Archive.org
-  // const repository = new ArchiveOrgRepository({
-  //   itemIds: ['alices_adventures_1003', 'pride_and_prejudice_librivox']
-  // });
-  
-  player.repository = repository;
-</script>
 <audiobook-player></audiobook-player>
 ```
 
-**Note:** Lit must be provided by the consuming application (peer dependency).
+```javascript
+import { AudiobookshelfRepository } from 'absxrossmediabarcard';
+
+const player = document.querySelector('audiobook-player');
+player.config = { remapSkipToSeek: true }; // optional
+player.repository = new AudiobookshelfRepository({
+  url: 'https://your-server.com',
+  apiKey: 'your-key',
+  libraryId: 'your-library-id',
+});
+
+// Or use Archive.org (import ArchiveOrgRepository instead)
+// player.repository = new ArchiveOrgRepository({
+//   itemIds: ['alices_adventures_1003', 'pride_and_prejudice_librivox'],
+// });
+```
+
+Also exported: `AudiobookPlayer`, `SampleRepository`, and the types needed to write a custom
+repository (`MediaRepository`, `Show`, `Episode`, `PlaybackSession`).
+
+**Note:** Lit must be provided by the consuming application (peer dependency). Without a bundler, the page needs an import map for `lit` and `lit/`.
 
 ### Integration Considerations
 
