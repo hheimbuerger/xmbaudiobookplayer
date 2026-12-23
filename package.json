@@ -16,6 +16,9 @@
   "author": "",
   "license": "ISC",
   "type": "module",
+  "peerDependencies": {
+    "lit": "^3.0.0"
+  },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "eslint-plugin-lit": "^2.4.0",
