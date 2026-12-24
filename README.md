@@ -65,6 +65,8 @@ Supports multiple media backends, including [audiobookshelf](https://www.audiobo
 
 For detailed deployment instructions, development setup, and component integration, see [specs/deployment.md](specs/deployment.md).
 
+To run the player on a dedicated Android display that starts by itself, see [docs/kiosk-setup.md](docs/kiosk-setup.md).
+
 ## Browser Compatibility
 
 Tested and supported on:

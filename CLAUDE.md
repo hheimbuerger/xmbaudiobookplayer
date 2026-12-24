@@ -35,3 +35,7 @@ Read selectively based on your task:
 | Render loop | [xmb-render-loop.md](specs/xmb-render-loop.md) |
 
 Start with [application-architecture.md](specs/application-architecture.md) when working in unfamiliar areas or making cross-cutting changes.
+
+## Local tooling
+
+- Python is available on this machine (Windows), but only through the `py` launcher: run `py script.py`. `python` is not on the PATH.
