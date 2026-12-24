@@ -22,6 +22,7 @@ Deploy as a standalone web application with configuration loaded at runtime from
 - Node.js 20.19+ or 22.12+ (CI uses 24) and npm (for building from source)
 - An Audiobookshelf server with API access (or use Archive.org)
 - A modern web browser (Chrome, Firefox, Safari, Edge)
+- Oldest supported version: Chrome / Android WebView 100. The app build sets `build.target` to match, because Vite's newer default target removes CSS fallbacks these browsers need (e.g. `100vh` before `100dvh`)
 - Static web hosting (nginx, Apache, Netlify, Vercel, etc.)
 
 ### Quick Start (Using Releases)

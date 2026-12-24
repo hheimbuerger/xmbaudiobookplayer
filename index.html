@@ -6,6 +6,10 @@
     <title>XMB Audiobook Player</title>
     <link rel="icon" type="image/svg+xml" href="/src/assets/favicon.svg">
     <style>
+        html {
+            overscroll-behavior: none;
+        }
+
         body {
             margin: 0;
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
@@ -19,6 +23,8 @@
                Older browsers ignore the dvh line and use vh; modern browsers override with dvh. */
             height: 100vh;
             height: 100dvh;
+            /* No pull-to-refresh: dragging down navigates to previous episodes */
+            overscroll-behavior: none;
         }
 
         audiobook-player {

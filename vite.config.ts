@@ -47,6 +47,9 @@ export default defineConfig({
   build:
     BUILD_MODE === 'app'
       ? {
+          // Oldest supported browser (see README). Vite's default target is newer
+          // and strips CSS fallbacks such as 100vh before 100dvh in index.html.
+          target: 'chrome100',
           // App mode: bundle app but keep config.js separate
           rollupOptions: {
             input: {
