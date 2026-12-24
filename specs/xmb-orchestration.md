@@ -299,8 +299,10 @@ If episode loading fails:
 3. UI can display error message
 4. User intent is preserved (can retry)
 
-If the catalog cannot be loaded at all, `AudiobookPlayer` shows the error message in place of the XMB
-instead of staying on the loading text. An empty catalog shows "No shows found."
+If the catalog cannot be loaded at all, `AudiobookPlayer` keeps showing the loading ring and retries. Only
+if the server rejects the request does it show the error message in place of the XMB (see
+[Application Architecture](./application-architecture.md#repository-errors)). An empty catalog shows
+"No shows found." and is not retried.
 
 ## Benefits
 

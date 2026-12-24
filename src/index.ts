@@ -9,6 +9,7 @@ export { ArchiveOrgRepository } from './catalog/archiveorg/archiveorg.js';
 export type { ArchiveOrgConfig } from './catalog/archiveorg/archiveorg.js';
 export { SampleRepository } from './catalog/sample/sample-repository.js';
 
+export { CatalogRejectedError } from './catalog/media-repository.js';
 export type {
   Show,
   Episode,

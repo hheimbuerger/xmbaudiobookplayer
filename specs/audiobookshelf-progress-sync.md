@@ -159,7 +159,8 @@ const newSession = await resolvePlayUrl(config, newItemId, newEpisodeId);
 
 ### ❌ Don't: Swallow catalog request failures
 - A failed library request (HTTP error, bad API key) must reject `getCatalog()`, not return an empty list,
-  so the UI can show the problem
+  so the app can retry or show the problem
+- Reject with `CatalogRejectedError` for HTTP 4xx (except 408 and 429), and a plain error otherwise
 
 ### ❌ Don't: Set play intent multiple times
 - Setting play intent while already loading can cause double-play

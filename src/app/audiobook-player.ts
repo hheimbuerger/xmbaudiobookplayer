@@ -1,10 +1,16 @@
-import { LitElement, html, css, PropertyValues } from 'lit';
+import { LitElement, html, css, unsafeCSS, PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import '../xmb/xmb-browser.js';
-import { MediaRepository } from '../catalog/media-repository.js';
+import { CatalogRejectedError, MediaRepository } from '../catalog/media-repository.js';
 import { PlaybackOrchestrator } from '../xmb/playback-orchestrator.js';
+import { XMB_COMPUTED, XMB_CONFIG } from '../xmb/xmb-config.js';
 import { Show } from '../catalog/media-repository.js';
 import type { PlayerConfig } from '../player-config.js';
+
+/** Delay before the first catalog retry; doubles with every further failure. */
+const CATALOG_RETRY_BASE_MS = 2000;
+/** Upper limit for the delay between catalog retries. */
+const CATALOG_RETRY_MAX_MS = 30000;
 
 /**
  * Audiobook player application component
@@ -18,12 +24,15 @@ export class AudiobookPlayer extends LitElement {
   @property({ type: Object }) config: PlayerConfig = {};
 
   @state() private shows: Show[] = [];
-  @state() private isCatalogLoading = false;
+  @state() private isCatalogLoaded = false;
+  /** Message for a problem the user has to fix; stays null while the server is just unreachable. */
   @state() private catalogError: string | null = null;
 
   private orchestrator: PlaybackOrchestrator | null = null;
   private setupComplete = false;
-  private loadingPromise: Promise<void> | null = null;
+  private isCatalogLoading = false;
+  private catalogRetryTimer: number | null = null;
+  private catalogRetryCount = 0;
 
   static styles = css`
     :host {
@@ -52,6 +61,26 @@ export class AudiobookPlayer extends LitElement {
       color: #ff8a80;
     }
 
+    /* Same look as the loading state of the XMB's playback ring (xmb-browser.css) */
+    .loading-ring {
+      box-sizing: border-box;
+      width: ${unsafeCSS(2 * XMB_COMPUTED.progressRadius + XMB_CONFIG.progressStrokeWidth)}px;
+      height: ${unsafeCSS(2 * XMB_COMPUTED.progressRadius + XMB_CONFIG.progressStrokeWidth)}px;
+      margin: auto;
+      border: ${unsafeCSS(XMB_CONFIG.progressStrokeWidth)}px solid rgba(255, 255, 255, 0.2);
+      border-radius: 50%;
+      animation: loading-ring-pulse 2s ease-in-out infinite;
+    }
+
+    @keyframes loading-ring-pulse {
+      0%, 100% {
+        border-color: rgba(255, 255, 255, 0.2);
+      }
+      50% {
+        border-color: rgba(96, 165, 250, 0.7);
+      }
+    }
+
     xmb-browser {
       width: 100%;
       flex: 1;
@@ -59,25 +88,64 @@ export class AudiobookPlayer extends LitElement {
     }
   `;
 
+  connectedCallback(): void {
+    super.connectedCallback();
+    window.addEventListener('online', this._loadShowsNow);
+    // Resume if the element was detached while waiting for a retry
+    this._loadShowsNow();
+  }
+
   willUpdate(changedProperties: PropertyValues): void {
     // Start loading shows when repository is first set (but don't await)
-    if (changedProperties.has('repository') && this.repository && !this.loadingPromise) {
-      this.isCatalogLoading = true;
-      this.loadingPromise = this._loadShows();
+    if (changedProperties.has('repository')) {
+      this._loadShowsNow();
     }
   }
 
+  /** Load the catalog unless that is done or under way. Retries start over with short delays. */
+  private _loadShowsNow = (): void => {
+    if (!this.repository || this.isCatalogLoaded || this.isCatalogLoading) return;
+    this._clearCatalogRetry();
+    this.catalogRetryCount = 0;
+    void this._loadShows();
+  };
+
   private async _loadShows(): Promise<void> {
+    this.isCatalogLoading = true;
     try {
       console.log('[AudiobookPlayer] Loading shows...');
       const shows = await this.repository.getCatalog();
       this.shows = shows;
-      this.isCatalogLoading = false;
+      this.catalogError = null;
+      this.isCatalogLoaded = true;
       console.log('[AudiobookPlayer] Shows loaded:', this.shows.length);
     } catch (error) {
       console.error('[AudiobookPlayer] Failed to load shows:', error);
-      this.catalogError = error instanceof Error ? error.message : String(error);
+      this.catalogError = error instanceof CatalogRejectedError ? error.message : null;
+      this._scheduleCatalogRetry();
+    } finally {
       this.isCatalogLoading = false;
+    }
+  }
+
+  /**
+   * Keep trying after any failure: on a kiosk that boots straight into the player, the
+   * page can start before Wi-Fi is up, and nobody is there to reload it.
+   */
+  private _scheduleCatalogRetry(): void {
+    if (!this.isConnected) return;
+    const delay = Math.min(CATALOG_RETRY_BASE_MS * 2 ** this.catalogRetryCount, CATALOG_RETRY_MAX_MS);
+    this.catalogRetryCount++;
+    this.catalogRetryTimer = window.setTimeout(() => {
+      this.catalogRetryTimer = null;
+      void this._loadShows();
+    }, delay);
+  }
+
+  private _clearCatalogRetry(): void {
+    if (this.catalogRetryTimer !== null) {
+      window.clearTimeout(this.catalogRetryTimer);
+      this.catalogRetryTimer = null;
     }
   }
 
@@ -93,6 +161,8 @@ export class AudiobookPlayer extends LitElement {
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
+    window.removeEventListener('online', this._loadShowsNow);
+    this._clearCatalogRetry();
     if (this.orchestrator) {
       this.orchestrator.destroy();
     }
@@ -194,8 +264,10 @@ export class AudiobookPlayer extends LitElement {
         </div>
       </div>`;
     }
-    if (this.isCatalogLoading || !this.loadingPromise) {
-      return html`<div class="app-container"><div class="status-message">Loading...</div></div>`;
+    if (!this.isCatalogLoaded) {
+      return html`<div class="app-container">
+        <div class="loading-ring" role="status" aria-label="Loading"></div>
+      </div>`;
     }
     if (this.shows.length === 0) {
       return html`<div class="app-container"><div class="status-message">No shows found.</div></div>`;

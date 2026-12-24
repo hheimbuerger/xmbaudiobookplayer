@@ -328,6 +328,7 @@ A single button element exists in the DOM and is reparented to the current cente
 - Track color pulses from gray to blue
 - Continuous cycle
 - Subtle and non-distracting
+- The same ring, alone in the center, is shown while the catalog loads at startup, including retries
 
 **Purpose:**
 - Shows system is actively loading

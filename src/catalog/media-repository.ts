@@ -51,6 +51,15 @@ export interface PlaybackSession {
 }
 
 /**
+ * Thrown by getCatalog() when the server answered but refused the request (e.g. bad
+ * API key, unknown library). The app shows its message to the user, whereas any other
+ * error is treated as a temporary outage and only shown as loading.
+ */
+export class CatalogRejectedError extends Error {
+  override name = 'CatalogRejectedError';
+}
+
+/**
  * Interface for media repository implementations
  * Provides catalog browsing and playback session management
  */
@@ -59,8 +68,9 @@ export interface MediaRepository {
    * Get the catalog of available shows and episodes
    * @returns Promise resolving to array of shows
    * @throws if the catalog as a whole cannot be loaded (e.g. server unreachable
-   *   or credentials rejected), so the app can report it. Individual items that
-   *   fail to load may be skipped.
+   *   or credentials rejected), so the app can retry. Throw a CatalogRejectedError
+   *   if the user has to fix something. Individual items that fail to load may be
+   *   skipped.
    */
   getCatalog(): Promise<Show[]>;
 

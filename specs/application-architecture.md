@@ -295,8 +295,12 @@ See [XMB Architecture](./xmb-architecture.md) and [XMB Configuration](./xmb-conf
 ### Repository Errors
 
 **Catalog Loading Fails:**
-- Application displays error message
-- User cannot browse episodes
+- Application retries by itself, without a page reload: after 2 s, doubling up to every 30 s, and
+  immediately when the browser fires `online`. A kiosk can start the page before its network is up.
+- While the server is unreachable or failing (network error, HTTP 5xx, 408, 429), the user only sees the
+  loading ring. The technical error goes to the console.
+- If the server rejects the request (`CatalogRejectedError`, e.g. bad API key), the application displays
+  the error message, because the user has to fix it. It still retries in the background.
 
 **Episode Loading Fails:**
 - Orchestrator sets system state to 'error'

@@ -1,4 +1,4 @@
-import { Show, Episode, MediaRepository, PlaybackSession } from '../media-repository.js';
+import { CatalogRejectedError, Show, Episode, MediaRepository, PlaybackSession } from '../media-repository.js';
 
 export interface AudiobookshelfConfig {
   url: string;
@@ -62,7 +62,11 @@ export class AudiobookshelfRepository implements MediaRepository {
       }
     );
     if (!listResponse.ok) {
-      throw new Error(`Audiobookshelf library request failed: HTTP ${listResponse.status}`);
+      const { status } = listResponse;
+      const message = `Audiobookshelf library request failed: HTTP ${status}`;
+      // 408 and 429 are temporary, like the 5xx of a server that is still starting up
+      const rejected = status >= 400 && status < 500 && status !== 408 && status !== 429;
+      throw rejected ? new CatalogRejectedError(message) : new Error(message);
     }
     const listData: ABSListResponse = await listResponse.json();
 
