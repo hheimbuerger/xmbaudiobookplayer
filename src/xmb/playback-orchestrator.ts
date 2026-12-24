@@ -94,6 +94,10 @@ export class PlaybackOrchestrator extends EventTarget {
   // Incremented on every loadEpisode() call. An in-flight load that finds a
   // newer token after an await has been superseded and must back off.
   private loadToken = 0;
+
+  // False from the start of a load until the new episode's URL is set. Until
+  // then, audio events still belong to the previous episode.
+  private sourceAttached = false;
   
   // Auto-advance tracking
   private autoAdvanceTimeout: number | null = null;
@@ -221,6 +225,10 @@ export class PlaybackOrchestrator extends EventTarget {
     const token = ++this.loadToken;
     this.systemState = 'loading';
     this.userIntent = savedIntent; // Set intent (may be null, 'play', or 'pause')
+    // Silence the previous episode; the system state is already 'loading', so
+    // the resulting 'pause' event does not change the intent.
+    this.sourceAttached = false;
+    this.audio.pause();
     this._emitStateChange();
 
     // Stop current session
@@ -258,6 +266,7 @@ export class PlaybackOrchestrator extends EventTarget {
       // via its own _stopSession(), so there is nothing to clean up here.
       if (token !== this.loadToken) return false;
       this.audio.src = session.playbackUrl;
+      this.sourceAttached = true;
       this.audio.currentTime = session.startTime;
       this.audio.load();
 
@@ -288,9 +297,12 @@ export class PlaybackOrchestrator extends EventTarget {
   }
 
   /**
-   * Seek to an absolute position in seconds and sync it immediately
+   * Seek to an absolute position in seconds and sync it immediately.
+   * Ignored unless the system is ready: while loading, the audio element may
+   * still hold the previous episode.
    */
   seekToTime(seconds: number): void {
+    if (this.systemState !== 'ready') return;
     this.audio.currentTime = seconds;
     // The audio element's timeupdate has not fired yet, so update our own
     // view of the position first, otherwise the sync would send the old one.
@@ -346,7 +358,7 @@ export class PlaybackOrchestrator extends EventTarget {
   private _setupAudioListeners(): void {
     // Audio is ready to play
     this.audio.addEventListener('canplay', () => {
-      if (this.systemState === 'loading') {
+      if (this.systemState === 'loading' && this.sourceAttached) {
         console.log('[Orchestrator] Audio ready, transitioning to ready state');
         this.systemState = 'ready';
         this.currentDuration = this.audio.duration;
@@ -424,6 +436,7 @@ export class PlaybackOrchestrator extends EventTarget {
 
     // Audio error
     this.audio.addEventListener('error', () => {
+      if (this.systemState === 'loading' && !this.sourceAttached) return; // Previous episode
       console.error('[Orchestrator] Audio error:', this.audio.error);
       this.systemState = 'error';
       this._updateXmbState();
@@ -527,8 +540,9 @@ export class PlaybackOrchestrator extends EventTarget {
     this.xmbBrowser.isLoading = state.isLoading;
     this.xmbBrowser.playbackProgress = state.progress;
 
-    // Keep OS notification in sync
-    this.mediaSession.setPlaybackState(state.isPlaying);
+    // Keep OS notification in sync. Loading with play intent counts as playing,
+    // so the notification offers pause, like the in-app button.
+    this.mediaSession.setPlaybackState(state.isPlaying || state.isLoading);
 
     // Emit state change event for external listeners
     this.dispatchEvent(new CustomEvent('state-change', { detail: state }));

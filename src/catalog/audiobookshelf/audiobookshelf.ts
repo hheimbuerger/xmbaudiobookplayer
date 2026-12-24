@@ -51,8 +51,12 @@ export class AudiobookshelfRepository implements MediaRepository {
    * is logged and skipped instead.
    */
   async getCatalog(): Promise<Show[]> {
+    // The server caches this response including its CORS headers, so a copy first
+    // requested from another origin would be blocked by the browser. The otherwise
+    // unused `origin` parameter gives every origin its own cache entry.
+    const origin = encodeURIComponent(window.location.origin);
     const listResponse = await fetch(
-      `${this.config.url}/api/libraries/${this.config.libraryId}/items?sort=media.metadata.title`,
+      `${this.config.url}/api/libraries/${this.config.libraryId}/items?sort=media.metadata.title&origin=${origin}`,
       {
         headers: { Authorization: `Bearer ${this.config.apiKey}` },
       }

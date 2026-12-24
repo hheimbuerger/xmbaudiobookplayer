@@ -67,7 +67,7 @@ The PlaybackOrchestrator is the central coordinator that owns the audio element 
 - `requestPlay()` - User wants to play
 - `requestPause()` - User wants to pause
 - `loadEpisode(showId, episodeId, showTitle, episodeTitle, preserveIntent)` - Load new episode (async)
-- `seekToProgress(progress)` - Seek to position
+- `seekToProgress(progress)` - Seek to position (ignored unless the system is ready)
 - `getState()` - Get complete current state
 - `getCurrentEpisode()` - Get current episode info
 
@@ -266,6 +266,19 @@ the load checks whether it is still the latest one. A superseded load:
 - Closes any playback session it opened in the meantime, so no session leaks on the server
 
 This keeps fast episode switching (A → B → C) from ending up playing B while C is shown.
+
+### Previous Episode During a Load
+
+The audio element is reused, so it holds the previous episode until the new playback URL is known.
+- `loadEpisode()` pauses the previous episode immediately. The user intent is not affected.
+- `canplay` and `error` events that arrive before the new URL is set belong to the previous episode and are ignored.
+  Otherwise the load would count as finished too early and the new episode would never start.
+- Seeks are ignored unless the system is ready.
+
+### OS Media Notification
+
+The Media Session playback state is `'playing'` when `isPlaying` or `isLoading` is true, and `'paused'` otherwise.
+The notification therefore offers pause while the next episode loads, matching the in-app button.
 
 ### Pauses and Refusals Not Requested by the User
 
