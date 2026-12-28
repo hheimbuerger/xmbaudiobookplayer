@@ -22,9 +22,10 @@
   transition: none;
   user-select: none;
   -webkit-user-select: none;
-  /* Force GPU compositing with high quality */
-  transform: translateZ(0);
-  backface-visibility: hidden;
+  /* One layer per visible episode, so that moving, scaling and fading it never
+     repaints. Episodes are laid out at maximum size and only scaled down, so
+     they stay sharp. The image must not get its own layer on top of this. */
+  will-change: transform, opacity;
 }
 
 .icon-main {
@@ -55,11 +56,8 @@
   -webkit-user-select: none;
   -webkit-user-drag: none;
   pointer-events: none;
-  /* Force high-quality rendering during GPU compositing */
   image-rendering: -webkit-optimize-contrast;
   image-rendering: high-quality;
-  transform: translateZ(0);
-  backface-visibility: hidden;
   -webkit-font-smoothing: subpixel-antialiased;
 }
 
@@ -200,7 +198,6 @@
   pointer-events: none;
   user-select: none;
   -webkit-user-select: none;
-  will-change: transform, opacity;
 }
 
 .show-title {

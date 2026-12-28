@@ -807,7 +807,8 @@ export class XmbBrowser extends LitElement {
       this.inputController.setDidDrag();
     }
 
-    this.updateVisuals();
+    // No updateVisuals() here: the high-frequency loop runs for the whole drag
+    // and renders the latest offset once per frame.
   }
 
 

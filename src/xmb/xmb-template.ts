@@ -148,7 +148,7 @@ export function renderXmbTemplate(props: XmbTemplateProps): TemplateResult {
         <div
           class="episode-title"
           data-episode-key="${showIndex}-${episodeIndex}"
-          style="left: 50%; top: 50%; opacity: 0;"
+          style="left: 50%; top: 50%; display: none;"
         >${episode.title}</div>
       `)
     )}
@@ -157,7 +157,7 @@ export function renderXmbTemplate(props: XmbTemplateProps): TemplateResult {
       <div
         class="show-title"
         data-show-index="${showIndex}"
-        style="left: 50%; top: 50%; opacity: 0;"
+        style="left: 50%; top: 50%; display: none;"
       >${show.title}</div>
     `)}
 

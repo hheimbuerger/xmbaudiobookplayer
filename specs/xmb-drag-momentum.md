@@ -153,6 +153,9 @@ if (needsVisualUpdate) {
 
 This was the source of a critical bug where the momentum system calculated positions but never rendered them, causing a massive jump at the end.
 
+During a drag, input handlers only record the latest offset. The render loop is the only place that calls
+`updateVisuals()`; calling it from `_onDragMove()` as well would do the same work twice per frame.
+
 ---
 
 ## Momentum System (Coasting Physics)

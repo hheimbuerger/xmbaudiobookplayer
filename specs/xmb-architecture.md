@@ -49,7 +49,7 @@ Pure function that returns the Lit template for the XMB browser's static DOM str
 
 ### episode-visuals.ts
 
-Stateless per-frame pass that applies position, scale, and opacity to each episode element and positions the per-episode and per-show label elements. Takes the shows array, current navigation indices/offsets, animation progresses, layout config, and the cached DOM refs; returns the number of on-screen episodes (for the debug overlay). Viewport-culls off-screen episodes by toggling `display`. Pulls layout math from `layout-calculator.ts` and does the DOM writes itself.
+Stateless per-frame pass that applies position, scale, and opacity to each episode element and positions the per-episode and per-show label elements. Takes the shows array, current navigation indices/offsets, animation progresses, layout config, and the cached DOM refs; returns the number of on-screen episodes (for the debug overlay). Episodes that are off-screen or fully transparent, and labels that are not shown, get `display: none`. Pulls layout math from `layout-calculator.ts` and does the DOM writes itself.
 
 ### playback-transitions.ts
 
@@ -210,8 +210,10 @@ The XMB browser queries controllers during `render()` and `updateVisuals()` but 
 - Runs in background without blocking UI
 
 **GPU Acceleration:**
-- `transform: translateZ(0)` forces GPU compositing
-- `backface-visibility: hidden` prevents flickering
+- Each visible `.episode-item` is exactly one layer (`will-change: transform, opacity`), so moving, scaling and fading it does not repaint
+- Its image must not get a layer of its own (no `translateZ(0)` or `backface-visibility`); extra layers cost frames on slow devices
+- Only visible elements may have layers: fully transparent episodes and unused labels are `display: none`, not just `opacity: 0`
+- Labels have no `will-change` and are positioned with `transform` only; changing `left`/`top` would force a layout per frame
 - High-quality image rendering hints
 
 ### Animation Performance

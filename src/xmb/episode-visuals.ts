@@ -3,8 +3,9 @@
  *
  * Given the cached episode item DOM nodes and the current animation/drag
  * state, applies position, scale, and opacity to each visible episode and
- * positions the per-episode and per-show label elements. Viewport-culls
- * off-screen episodes by toggling `display`.
+ * positions the per-episode and per-show label elements. Episodes that are
+ * off-screen or fully transparent, and labels that are not shown, are taken
+ * out of rendering with `display: none`.
  *
  * Stateless: takes inputs and refs, mutates the DOM, returns a single
  * statistic (number of on-screen episodes) for the debug overlay.
@@ -49,6 +50,14 @@ export interface EpisodeVisualParams {
 /** Margin in pixels around the viewport used when deciding what to cull. */
 const CULLING_MARGIN = 200;
 
+function hideUnusedLabels(labels: Map<unknown, HTMLElement>, visible: Set<HTMLElement>): void {
+  labels.forEach(label => {
+    if (!visible.has(label) && label.style.display !== 'none') {
+      label.style.display = 'none';
+    }
+  });
+}
+
 export function applyEpisodeVisuals(
   params: EpisodeVisualParams,
   refs: EpisodeVisualRefs,
@@ -59,9 +68,8 @@ export function applyEpisodeVisuals(
   const viewportHalfHeight = viewportHeight >> 1;
   let episodesOnScreen = 0;
 
-  // Reset all labels to hidden; visible ones get re-shown below.
-  refs.episodeTitles.forEach(el => { el.style.opacity = '0'; });
-  refs.showTitles.forEach(el => { el.style.opacity = '0'; });
+  // Labels shown in this pass; all others are hidden at the end.
+  const visibleLabels = new Set<HTMLElement>();
 
   // Show-title positions are collected during the per-episode pass and
   // applied in a second pass — one write per show, not per episode.
@@ -102,7 +110,7 @@ export function applyEpisodeVisuals(
       episodeScreenY > viewportHeight + CULLING_MARGIN
     );
 
-    if (!isOnScreen) {
+    if (!isOnScreen || opacity <= 0) {
       element.style.display = 'none';
       return;
     }
@@ -114,7 +122,7 @@ export function applyEpisodeVisuals(
     element.style.display = '';
 
     const episode = show.episodes[episodeIndex];
-    if (!episode || opacity <= 0) return;
+    if (!episode) return;
 
     const distanceFromCenter = Math.sqrt(layout.x * layout.x + layout.y * layout.y);
     const scale = layout.scale * XMB_CONFIG.maxZoom;
@@ -141,9 +149,10 @@ export function applyEpisodeVisuals(
       const episodeTitleX = labelX + XMB_CONFIG.baseIconSize + XMB_CONFIG.labelSpacing;
       const episodeTitle = refs.episodeTitles.get(`${showIndex}-${episodeIndex}`);
       if (episodeTitle) {
-        episodeTitle.style.left = `calc(50% + ${episodeTitleX}px)`;
-        episodeTitle.style.top = `calc(50% + ${labelY}px)`;
-        episodeTitle.style.transform = 'translateY(-50%)';
+        visibleLabels.add(episodeTitle);
+        episodeTitle.style.display = '';
+        // Position with transform only: changing left/top would force a layout per frame.
+        episodeTitle.style.transform = `translate(${episodeTitleX}px, calc(-50% + ${labelY}px))`;
         episodeTitle.style.opacity = labelLayout.episodeTitleOpacity.toString();
         episodeTitle.style.color = labelLayout.color;
       }
@@ -166,11 +175,16 @@ export function applyEpisodeVisuals(
   showTitleUpdates.forEach((update, showIndex) => {
     const showTitle = refs.showTitles.get(showIndex);
     if (showTitle) {
+      visibleLabels.add(showTitle);
+      showTitle.style.display = '';
       showTitle.style.transform = `translate(${update.x}px, ${update.y}px) rotate(-90deg)`;
       showTitle.style.opacity = update.opacity.toString();
       showTitle.style.color = update.color;
     }
   });
+
+  hideUnusedLabels(refs.episodeTitles, visibleLabels);
+  hideUnusedLabels(refs.showTitles, visibleLabels);
 
   return { episodesOnScreen };
 }
